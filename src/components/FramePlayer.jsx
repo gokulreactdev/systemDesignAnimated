@@ -5,6 +5,7 @@ import { DSA3D } from '../three/scenes-dsa.js';
 import { hasWebGL, setMode, store, useMode } from '../store.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { spring } from './motionbits.jsx';
+import { App as Reg } from '../registry.js';
 
 const DELAYS = [1800, 1300, 950, 700, 480, 320, 200, 110, 50];
 
@@ -73,7 +74,8 @@ export default function FramePlayer({ l, v }) {
   const [opts, setOpts] = useState(() => initOpts(v));
   const [run, setRun] = useState(() => compute(v, initVals(v), initOpts(v)));
   const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  // Lessons start playing as soon as they open (unless the reader prefers reduced motion).
+  const [playing, setPlaying] = useState(() => !Reg.reduced && !run.err);
   const [speed, setSpeed] = useState(v.speed || 5);
   const host = useRef();
   const [coach, setCoachS] = useState(() => !store.get('mp-coached', false));
@@ -91,7 +93,9 @@ export default function FramePlayer({ l, v }) {
   useEffect(() => {
     if (!playing) return;
     if (i >= frames.length - 1) { setPlaying(false); return; }
-    const t = setTimeout(() => setI(j => Math.min(frames.length - 1, j + 1)), DELAYS[speed - 1]);
+    // Hold the first frame a little longer so the starting state can be seen before it changes.
+    const wait = i === 0 ? Math.max(1100, DELAYS[speed - 1]) : DELAYS[speed - 1];
+    const t = setTimeout(() => setI(j => Math.min(frames.length - 1, j + 1)), wait);
     return () => clearTimeout(t);
   }, [playing, i, frames, speed]);
 
@@ -173,7 +177,7 @@ export default function FramePlayer({ l, v }) {
               <AnimatePresence>
                 {coach && (
                   <motion.span className="coach" role="note" initial={{ opacity: 0, y: 8, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6 }} transition={spring}>
-                    Press play, or step with the arrow keys
+                    {playing ? 'Playing. Pause anytime, or step with the arrow keys' : 'Press play, or step with the arrow keys'}
                     <button type="button" aria-label="Dismiss tip" onClick={() => setCoach(false)}>×</button>
                   </motion.span>
                 )}
