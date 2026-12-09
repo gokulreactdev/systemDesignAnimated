@@ -1,0 +1,21 @@
+/* Additions for the 3D version */
+.badge3d{margin-left:4px;padding:2px 6px;border-radius:4px;background:var(--slate);color:var(--on);font:700 11px/1 Inter,sans-serif;letter-spacing:.04em}
+.kicker{margin:0 0 10px;color:var(--red);font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.08em}
+.stagebar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel2);font-size:14px;color:var(--muted)}
+.stepn.live{display:inline-flex;align-items:center;gap:8px}
+.stepn.live i{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 25%,transparent)}
+.mode{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mode button{min-height:32px;padding:0 14px;border:0;background:var(--bg);color:var(--ink);font:600 13px Inter,sans-serif;cursor:pointer}
+.mode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.stage3d{display:flex;flex-direction:column}
+.canvas-wrap{position:relative;width:100%;overflow:hidden;touch-action:pan-y}
+.canvas-wrap canvas{display:block}
+.view-reset,.drag-hint{position:absolute;right:10px;bottom:10px;padding:6px 10px;border-radius:6px;font-size:12px}
+.view-reset{border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.drag-hint{color:var(--muted);background:color-mix(in srgb,var(--bg) 70%,transparent);pointer-events:none}
+.hud{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 14px;border-top:1px solid var(--line);background:var(--panel2);font:600 13px/1.4 "JetBrains Mono",monospace}
+.hud .hud-cmp{color:var(--red)}
+.hud .hud-done{color:var(--slate)}
+.hero-stage{border:1px solid var(--line)}
+.canvas-wrap{height:var(--h)}
+@media (max-width:600px){.canvas-wrap{height:min(var(--h),96vw)}}
