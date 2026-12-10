@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ScrollBar, spring } from './components/motionbits.jsx';
+import { MotionConfig, motion } from 'motion/react';
+import { spring } from './components/motionbits.jsx';
 import { App as Reg } from './registry.js';
 import { useDone } from './store.js';
 import { Icon } from './components/icons.jsx';
 import Home from './components/Home.jsx';
 import Lesson from './components/Lesson.jsx';
+import { Picto } from './components/PictureIt.jsx';
+import { PICTURES } from './content/pictures.js';
 
 export const TRACKS = [
   { id: 'dsa', name: 'Data structures & algorithms', color: 'var(--red)' },
@@ -28,6 +30,7 @@ function Side({ cur, filter }) {
         <ol>{ls.map(l => (
           <li key={l.id}><a href={'#' + l.id} className={(done.has(l.id) ? 'done ' : '') + (cur === l.id ? 'on' : '')} aria-current={cur === l.id ? 'page' : undefined}>
             {cur === l.id && <motion.span layoutId="side-pill" className="side-pill" transition={spring} />}
+            <span className="side-ic">{done.has(l.id) ? <Icon n="check" /> : <Picto n={PICTURES[l.id]?.pairs[0][2]} size={17} />}</span>
             <span className="side-t">{l.title}</span>
           </a></li>
         ))}</ol>
@@ -67,10 +70,9 @@ export default function App() {
   const pct = done.size / Reg.lessons.length;
   return (
     <MotionConfig reducedMotion="user">
-      <ScrollBar />
       <header className="top">
         <button className="menu" type="button" aria-label="Show lessons" aria-controls="side" aria-expanded={navOpen} onClick={() => setNavOpen(o => !o)}><Icon n="menu" /></button>
-        <a href="#home" className="brand"><span className="tab" />Moving Parts<sup className="badge3d">3D</sup></a>
+        <a href="#home" className="brand"><span className="blade" aria-hidden="true" />Moving Parts</a>
         <input className="search" type="search" placeholder="Search lessons" aria-label="Search lessons" autoComplete="off" value={filter}
           onChange={e => { setFilter(e.target.value); if (window.innerWidth <= 860) setNavOpen(true); }} />
         <span className="prog">
@@ -81,19 +83,18 @@ export default function App() {
       <div className="shell">
         <Side cur={cur} filter={filter} />
         <main id="main">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={cur} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
-              {lesson ? <Lesson l={lesson} /> : <Home />}
-            </motion.div>
-          </AnimatePresence>
+          {/* No exit animation: waiting for one could leave the old lesson on screen. */}
+          <motion.div key={cur} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
+            {lesson ? <Lesson l={lesson} /> : <Home />}
+          </motion.div>
         </main>
       </div>
       <footer className="foot">
         <div>
           <b>Moving Parts</b>
-          <p>An animated 3D study guide to data structures, algorithms, and system design for backends, web frontends and mobile apps. Lessons are written for this site; problem names refer to well-known interview exercises you can find on any practice platform. Progress is saved in this browser only.</p>
+          <p>Progress is saved in this browser only.</p>
         </div>
-        <p>Keyboard: Space plays or pauses, ← and → step through an animation. Drag a 3D stage to look around it; switch to Flat for the 2D drawing.</p>
+        <p>Space plays or pauses an algorithm, ← and → step through it. Drag a stage to look around it.</p>
       </footer>
     </MotionConfig>
   );

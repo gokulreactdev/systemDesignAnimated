@@ -364,7 +364,7 @@ async function sendScore(userId, text) {
           return { w, cell, cx0, cz0, gw, gh, U, P3: n => (n.u != null ? U(n.u) : pos[n.id]) };
         };
         const geo2 = (W, H) => {
-          const w = nodeW(W, 104), xa = w / 2 + 8, xb = xa + w + 16, gx0 = xb + w / 2 + 20, gx1 = W - 10;
+          const slim = W < 460, w = slim ? 96 : nodeW(W, 104), xa = w / 2 + (slim ? 4 : 8), xb = xa + w + (slim ? 8 : 16), gx0 = xb + w / 2 + (slim ? 12 : 20), gx1 = W - 10;
           const cell = Math.min((gx1 - gx0) / COLS, (H - 70) / ROWS), gw = cell * COLS, gh = cell * ROWS;
           const cx0 = gx0 + (gx1 - gx0 - gw) / 2, cy0 = 36 + (H - 46 - gh) / 2;
           const pos = { tm: { x: xa, y: H * .17 }, rv: { x: xa, y: H * .5 }, st: { x: xa, y: H * .83 }, fl: { x: xb, y: H * .28 }, cr: { x: xb, y: H * .72 } };
@@ -449,7 +449,7 @@ async function sendScore(userId, text) {
             const g = geo2(W, H), { P, w, cell, U } = g;
             let o = line(P(TEAM), P(REV)) + line(P(REV), P(STO)) + line(P(STO), { x: g.cx0, y: P(STO).y }) + line(P(FLG), { x: g.cx0, y: P(FLG).y }, 'dash') + line(P(CRS), { x: g.cx0, y: P(CRS).y }, 'dash');
             o += `<rect class="panel" x="${(g.cx0 - 6).toFixed(1)}" y="${(g.cy0 - 6).toFixed(1)}" width="${(g.gw + 12).toFixed(1)}" height="${(g.gh + 12).toFixed(1)}" rx="8"/>`;
-            o += T(g.cx0, g.cy0 - 14, `${N} users, one square each`, 'mut', 'start');
+            o += T(g.cx0, g.cy0 - (W < 460 && minV > 0 ? 32 : 14), W < 460 ? `${N} users` : `${N} users, one square each`, 'mut', 'start');
             if (minV > 0) o += T(g.cx0 + g.gw, g.cy0 - 14, 'minimum version ' + vers[minV].name, 'pl', 'end', 'fill:var(--red)');
             for (const u of users) {
               const p = U(u.i), hot = u.crashT > clk.t - DAY, s = cell - 4;

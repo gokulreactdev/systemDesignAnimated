@@ -1,18 +1,11 @@
-const P = {
-  play: 'M7 4.5v15l13-7.5z',
-  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
-  next: 'M5 4.5v15l10-7.5zM16 4h3v16h-3z',
-  prev: 'M19 4.5v15L9 12zM5 4h3v16H5z',
-  reset: 'M12 4a8 8 0 1 1-7.5 10.8l1.9-.7A6 6 0 1 0 12 6v3L7 5l5-4z',
-  menu: 'M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z',
-  check: 'M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z',
-  x: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
-  bulb: 'M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2zm-3 18h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z',
-  eye: 'M12 5C6.5 5 2.4 8.7 1 12c1.4 3.3 5.5 7 11 7s9.6-3.7 11-7c-1.4-3.3-5.5-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
-  flask: 'M9 2h6v2h-1v5.2l5.6 9.4A2 2 0 0 1 17.9 22H6.1a2 2 0 0 1-1.7-3.4L10 9.2V4H9zm3 9-2.3 4h4.6z',
-  warn: 'M12 2 1 21h22zm-1 7h2v6h-2zm0 8h2v2h-2z',
-  spark: 'M12 1l2.6 7.4L22 11l-7.4 2.6L12 21l-2.6-7.4L2 11l7.4-2.6z',
-  route: 'M6 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm12 12a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM7 10h8a4 4 0 0 1 0 8h-3v-2h3a2 2 0 0 0 0-4H7a4 4 0 0 1 0-8h1v2H7a2 2 0 0 0 0 4z',
-  quiz: 'M4 3h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H9l-5 4V4a1 1 0 0 1 1-1zm7 11v2h2v-2zm1-8a3.5 3.5 0 0 0-3.5 3.5h2A1.5 1.5 0 1 1 12 11a1 1 0 0 0-1 1v1h2v-.4A3.5 3.5 0 0 0 12 6z'
+import {
+  BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Code, Eye, FlaskConical, Images, Menu, MessageCircleQuestionMark,
+  MousePointerClick, Pause, Play, RotateCcw, SkipBack, SkipForward, TriangleAlert, X
+} from 'lucide-react';
+
+/* Interface icons by short name. The pictures used in lessons are in pictos.js. */
+const I = {
+  play: Play, pause: Pause, next: SkipForward, prev: SkipBack, reset: RotateCcw, menu: Menu, check: Check, x: X, picture: Images, eye: Eye, flask: FlaskConical,
+  warn: TriangleAlert, code: Code, quiz: MessageCircleQuestionMark, left: ChevronLeft, right: ChevronRight, down: ChevronDown, book: BookOpen, click: MousePointerClick
 };
-export const Icon = ({ n, className }) => <svg viewBox="0 0 24 24" aria-hidden="true" className={className}><path d={P[n]} /></svg>;
+export const Icon = ({ n, className = '' }) => { const C = I[n]; return <C aria-hidden="true" className={'ic ' + className} />; };

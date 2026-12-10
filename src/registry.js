@@ -40,7 +40,7 @@ const ctl = {
 const lessons = [];
 const byId = Object.create(null);
 export const App = {
-  esc, hl, ctl, hero: null,
+  esc, hl, ctl,
   reduced: typeof window !== 'undefined' && !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches,
   add(l) { lessons.push(l); byId[l.id] = l; },
   get lessons() { return lessons; },

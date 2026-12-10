@@ -6,8 +6,7 @@ import { FX, MOTION, PALETTES } from './palette.js';
 
 /*
   Visual polish for the 3D stage: floor halos under the items being worked on, packet
-  trails and arrival ripples, a soft floor light pool with faint grid glints, drifting
-  motes and a studio environment built from light panels. Everything here is drawn
+  trails and arrival ripples, and a studio environment built from light panels. Everything here is drawn
   behind text (negative renderOrder, no depth writes) so it never covers a label, and
   everything that moves for its own sake stops when the reader prefers reduced motion.
 */
@@ -124,147 +123,6 @@ export function Halo({ pal, w, d, round, on, src, group, hov }) {
   });
   return <mesh ref={mesh} geometry={PLANE} material={mat} scale={[w + pad * 2, 1, d + pad * 2]} renderOrder={-2} raycast={noRay} visible={false} />;
 }
-/* ---------- floor: light pool and twinkling grid glints ---------- */
-
-const FLOOR_V = /* glsl */`
-  varying vec3 vW;
-  void main() {
-    vec4 w = modelMatrix * vec4(position, 1.0);
-    vW = w.xyz;
-    gl_Position = projectionMatrix * viewMatrix * w;
-  }
-`;
-const FLOOR_F = /* glsl */`
-  uniform vec3 uSpot, uGlint;
-  uniform vec2 uCenter;
-  uniform float uR, uSpotA, uGlintA, uTime;
-  varying vec3 vW;
-  void main() {
-    float d = length(vW.xz - uCenter) / uR;
-    float spot = 1.0 - smoothstep(0.0, 1.0, d);
-    spot *= spot;
-    vec2 g = vW.xz / 2.5;
-    vec2 cell = floor(g + 0.5);
-    vec2 f = abs(g - cell) * 2.5;
-    float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-    float tw = 0.5 + 0.5 * sin(uTime * (0.5 + h * 0.7) + h * 6.2831);
-    tw = tw * tw * tw;
-    float arm = max((1.0 - smoothstep(0.006, 0.02, f.x)) * (1.0 - smoothstep(0.02, 0.22, f.y)),
-                    (1.0 - smoothstep(0.006, 0.02, f.y)) * (1.0 - smoothstep(0.02, 0.22, f.x)));
-    float dotc = 1.0 - smoothstep(0.015, 0.05, length(f));
-    float glint = max(arm, dotc) * tw * (1.0 - smoothstep(0.35, 1.15, d)) * uGlintA;
-    float s = spot * uSpotA;
-    #ifdef ADDITIVE
-      gl_FragColor = vec4(uSpot * s + uGlint * glint, 1.0);
-    #else
-      float a = clamp(s + glint, 0.0, 1.0);
-      gl_FragColor = vec4(mix(uSpot, uGlint, glint / max(1e-4, s + glint)), a);
-    #endif
-    ${OUT}
-  }
-`;
-
-export const FloorFx = memo(function FloorFx({ dark, cx, cz, radius }) {
-  const pal = PALETTES[dark ? 'dark' : 'light'], fx = FX[dark ? 'dark' : 'light'];
-  const mat = useMemo(() => {
-    const m = new THREE.ShaderMaterial({
-      ...blendOpts(fx.additive),
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
-      uniforms: {
-        uSpot: { value: new THREE.Color(pal.spot) }, uGlint: { value: new THREE.Color(pal.glint) },
-        uCenter: { value: new THREE.Vector2(cx, cz) }, uR: { value: radius },
-        uSpotA: { value: fx.spot }, uGlintA: { value: fx.glint }, uTime: { value: 0 }
-      },
-      vertexShader: FLOOR_V, fragmentShader: FLOOR_F
-    });
-    return m;
-  }, [dark]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => mat.dispose(), [mat]);
-  useFrame(({ clock }, dt) => {
-    const u = mat.uniforms, k = damp(dt, 3);
-    u.uCenter.value.x += (cx - u.uCenter.value.x) * k;
-    u.uCenter.value.y += (cz - u.uCenter.value.y) * k;
-    u.uR.value += (radius - u.uR.value) * k;
-    u.uTime.value = MOTION.reduced ? 1.3 : clock.elapsedTime;
-  });
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} material={mat} renderOrder={-3} raycast={noRay}>
-      <planeGeometry args={[160, 160]} />
-    </mesh>
-  );
-});
-
-/* ---------- drifting motes ---------- */
-
-const MOTE_V = /* glsl */`
-  uniform float uTime, uSize, uPR;
-  uniform vec3 uBox, uCenter;
-  attribute float aRnd;
-  varying float vFade;
-  void main() {
-    float H = uBox.y;
-    float y = mod(position.y * H + uTime * (0.07 + 0.1 * aRnd), H);
-    vec3 p = uCenter + vec3(position.x * uBox.x + sin(uTime * 0.23 + aRnd * 20.0) * 0.35,
-                            0.2 + y,
-                            position.z * uBox.z + cos(uTime * 0.19 + aRnd * 13.0) * 0.35);
-    float t = y / H;
-    vFade = smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.6, 1.0, t)) * (0.55 + 0.45 * sin(uTime * (0.6 + aRnd) + aRnd * 30.0));
-    vec4 mv = viewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = uSize * uPR * (0.6 + aRnd * 0.8) * (10.0 / max(1.0, -mv.z));
-  }
-`;
-const MOTE_F = /* glsl */`
-  uniform vec3 uColor;
-  uniform float uAlpha;
-  varying float vFade;
-  void main() {
-    float d = length(gl_PointCoord - 0.5);
-    float a = 1.0 - smoothstep(0.0, 0.5, d);
-    a = a * a * vFade * uAlpha;
-    vec3 col = uColor;
-    ${EMIT}
-    ${OUT}
-  }
-`;
-
-export const Motes = memo(function Motes({ dark, cx, cz, w, d }) {
-  const fx = FX[dark ? 'dark' : 'light'], pal = PALETTES[dark ? 'dark' : 'light'];
-  const dpr = useThree(s => s.viewport.dpr);
-  const n = fx.motes;
-  const geo = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(n * 3), rnd = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      pos[i * 3] = Math.random() - 0.5; pos[i * 3 + 1] = Math.random(); pos[i * 3 + 2] = Math.random() - 0.5;
-      rnd[i] = Math.random();
-    }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
-    return g;
-  }, [n]);
-  const mat = useMemo(() => new THREE.ShaderMaterial({
-    ...blendOpts(fx.additive),
-    uniforms: {
-      uTime: { value: 0 }, uSize: { value: 9 }, uPR: { value: 1 }, uAlpha: { value: fx.mote },
-      uBox: { value: new THREE.Vector3(w + 2, 2.6, d + 2) }, uCenter: { value: new THREE.Vector3(cx, 0, cz) },
-      uColor: { value: new THREE.Color(pal.mote) }
-    },
-    vertexShader: MOTE_V, fragmentShader: MOTE_F
-  }), [dark]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { mat.dispose(); geo.dispose(); }, [mat, geo]);
-  useFrame(({ clock }, dt) => {
-    const u = mat.uniforms, k = damp(dt, 3);
-    u.uTime.value = clock.elapsedTime;
-    u.uPR.value = dpr;
-    u.uCenter.value.x += (cx - u.uCenter.value.x) * k;
-    u.uCenter.value.z += (cz - u.uCenter.value.z) * k;
-    u.uBox.value.x += (w + 2 - u.uBox.value.x) * k;
-    u.uBox.value.z += (d + 2 - u.uBox.value.z) * k;
-  });
-  return <points geometry={geo} material={mat} frustumCulled={false} renderOrder={-1} raycast={noRay} />;
-});
-
 /* ---------- studio lighting for reflections (local light panels only, no files) ---------- */
 
 export const StudioEnv = memo(function StudioEnv({ dark }) {
@@ -272,8 +130,8 @@ export const StudioEnv = memo(function StudioEnv({ dark }) {
   return (
     <Environment resolution={64} frames={1} environmentIntensity={fx.env}>
       <Lightformer form="rect" intensity={2.2} color="#ffffff" position={[0, 8, 2]} rotation-x={Math.PI / 2} scale={[12, 8, 1]} />
-      <Lightformer form="rect" intensity={1.1} color={dark ? '#bfe3f5' : '#ffffff'} position={[-8, 3, 4]} rotation-y={Math.PI / 2.4} scale={[10, 2, 1]} />
-      <Lightformer form="rect" intensity={0.8} color={dark ? '#ffd9a8' : '#fff4e6'} position={[8, 2.5, -3]} rotation-y={-Math.PI / 2.2} scale={[8, 1.5, 1]} />
+      <Lightformer form="rect" intensity={1.1} color="#ffffff" position={[-8, 3, 4]} rotation-y={Math.PI / 2.4} scale={[10, 2, 1]} />
+      <Lightformer form="rect" intensity={0.8} color="#fff4e6" position={[8, 2.5, -3]} rotation-y={-Math.PI / 2.2} scale={[8, 1.5, 1]} />
       <Lightformer form="ring" intensity={0.6} color="#ffffff" position={[0, 3, -9]} scale={4} />
     </Environment>
   );

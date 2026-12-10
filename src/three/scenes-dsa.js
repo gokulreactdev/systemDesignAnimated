@@ -79,21 +79,21 @@ function cellRow(vals, W, z, o = {}) {
   return { items, L };
 }
 
-/* Bars for the sorting lessons and the home page. */
-function barScene(s, W, D, ids, o = {}) {
+/* Bars for the sorting lessons. */
+function barScene(s, W, D, ids) {
   const a = s.a, n = a.length, max = Math.max(...a, 1);
   const gap = n > 20 ? 0.08 : n > 12 ? 0.14 : 0.24;
   const bw = clamp((W * 0.92 - gap * (n - 1)) / n, 0.16, 0.95);
   const total = n * bw + gap * (n - 1);
   const x = i => -total / 2 + bw / 2 + i * (bw + gap);
-  const Hmax = o.hmax || Math.min(5.4, D * 0.6);
+  const Hmax = Math.min(5.4, D * 0.6);
   const items = [];
   a.forEach((v, i) => {
     const c = (s.m && s.m[i]) || ((s.d || []).includes(i) ? 'done' : s.rg && (i < s.rg[0] || i > s.rg[1]) ? 'dim' : 'def');
     const lift = c === 'act' ? 0.9 : c === 'cmp' ? 0.45 : 0;
     items.push({
       t: 'block', k: 'b' + ids[i], p: [x(i), 0, -0.6 + lift], s: [bw, 0.2 + (Hmax * v) / max, Math.min(bw, 0.9)], c,
-      glow: c === 'cmp' || c === 'act' || c === 'piv', top: bw >= 0.42 && !o.noLabels ? v : undefined, ts: clamp(bw * 0.42, 0.18, 0.32), topc: c === 'dim' ? 'muted' : 'ink'
+      glow: c === 'cmp' || c === 'act' || c === 'piv', top: bw >= 0.42 ? v : undefined, ts: clamp(bw * 0.42, 0.18, 0.32), topc: c === 'dim' ? 'muted' : 'ink'
     });
     if (s.p && s.p[i]) String(s.p[i]).split(' ').forEach((nm, j) => items.push({ t: 'text', k: 'ptr-' + nm, p: [x(i), 0.02, 0.6 + 0.4 * j + 0.9], text: nm, size: 0.32, c: 'cmp', flat: true }));
   });
@@ -102,11 +102,6 @@ function barScene(s, W, D, ids, o = {}) {
     items.push({ t: 'tile', k: 'range', p: [(x1 + x2) / 2, 0.006, 0.05], s: [x2 - x1, 2.3], c: 'slate', o: 0.16 });
   }
   return items;
-}
-
-export function heroScene({ s, D, W, fi, frames }) {
-  const ids = trackIds(frames, st => st.a)[fi];
-  return { items: barScene(s, W, D, ids, { noLabels: true, hmax: D * 0.55 }), hud: [] };
 }
 
 /* Tree layout on the floor: root at the back and a little higher, leaves toward the viewer. */

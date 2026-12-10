@@ -273,7 +273,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             ], tot, Math.min(p, tot), [[m.fcp, 'FCP', 'var(--gold)'], [m.tti, 'ready', 'var(--slate)']]);
             return `<div class="kpis">${vk('TTFB', k1[0], k1[1])}${vk('FCP', k2[0], k2[1])}${vk('LCP', k3[0], k3[1])}${kpi('Interactive', k4[0])}${kpi('Server render', m.cpu ? m.cpu + ' ms/view' : 'none')}${kpi('Data', strat === 'ssg' ? 'from build' : 'fresh')}</div>
               <h3>What the user sees</h3>${strip}
-              <p class="note">Gold: skeleton only. Pale slate: content you cannot click yet. Solid slate: interactive.</p>
+              <p class="note">Gold: skeleton only. Pale blue: content you cannot click yet. Solid blue: interactive.</p>
               <h3>All four with these settings</h3><ol class="hops">${Object.keys(STRAT).map(s => `<li${s === strat ? ' style="font-weight:600"' : ''}><span>${STRAT[s]}</span><b>LCP ${fmt(all[s].lcp)}, ready ${fmt(all[s].tti)}</b></li>`).join('')}</ol>
               <p class="note">${strat === 'ssg' ? `Pages were built ${fmtAge(age)}; every visitor sees that data until the next build.` : strat === 'csr' ? 'The server renders nothing, but the browser makes three trips in a row before content shows.' : 'The server renders every request, and its CPU time grows with traffic.'} Model: one connection setup of 2 round trips, the app server one region away from the edge, JavaScript costs about 1.6 ms per KB to run on a mid-range phone.</p>`;
           }

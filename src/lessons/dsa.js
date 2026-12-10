@@ -143,7 +143,7 @@ import { App } from '../registry.js';
       kind: 'custom',
       mount(host) {
         host.innerHTML = `<div class="viz">
-          <div class="stagecol"><div class="fig" style="min-height:360px"><svg role="img" aria-label="Growth curves of common complexity classes"></svg></div>
+          <div class="stagecol"><div class="fig mat" style="min-height:360px;border-radius:16px"><svg role="img" aria-label="Growth curves of common complexity classes"></svg></div>
           <p class="cap">Curves show steps for the first 32 inputs. Drag n to see what happens at real sizes.</p>
           <div class="ctrls"><div class="inputs"><label class="rng" style="flex:1 1 260px"><span>Input size n <output id="bigoN"></output></span><input id="bigoR" type="range" min="0" max="60" step="1" value="12" aria-label="Input size n"></label></div></div></div>
           <div class="side-panel"><h3>Steps for this n, at 100 million steps a second</h3><div class="bigo-rows"></div></div></div>`;
@@ -382,7 +382,7 @@ print(longest_unique("abcabcbb"))   # 3 ("abc")` }
       random: () => { const a = randUniq(12, 1, 99).sort((x, y) => x - y); return { arr: a.join(' '), t: String(Math.random() < .8 ? pick(a) : 50) }; },
       parse(v) { const a = [...new Set(ints(v.arr, { max: 16 }))].sort((x, y) => x - y); return { a, t: ints(v.t, { max: 1 })[0] }; },
       pseudo: ['lo, hi = 0, len(a) - 1', 'while lo <= hi:', '    mid = (lo + hi) // 2', '    if a[mid] == target: return mid', '    if a[mid] < target:', '        lo = mid + 1   # drop left half', '    else:', '        hi = mid - 1   # drop right half', 'return -1'],
-      legend: [['var(--gold)', 'mid'], ['var(--slate)', 'Found'], ['var(--panel)', 'Eliminated']],
+      legend: [['var(--gold)', 'mid'], ['var(--slate)', 'Found'], ['var(--dim)', 'Eliminated']],
       frames({ a, t }) {
         const r = rec();
         let lo = 0, hi = a.length - 1, n = 0;
@@ -594,7 +594,6 @@ def quick_sort(a, lo=0, hi=None):
     quick_sort(a, i + 1, hi)
     return a` }
   });
-  App.hero = { frames: () => sortFrames(rand(24, 6, 99), 'quick'), draw: bars };
 
   /* =====================================================================
      6. Linked list
@@ -731,14 +730,14 @@ def reverse_recursive(head):
       draw(s, W, H) {
         let out = '';
         const half = W * 0.42;
-        out += T(half / 2, 26, 'Stack: last in, first out', 'big') + T(half + (W - half) / 2, 26, 'Queue: first in, first out', 'big');
+        out += T(half / 2, 26, W < 460 ? 'Stack' : 'Stack: last in, first out', 'big') + T(half + (W - half) / 2, 26, W < 460 ? 'Queue' : 'Queue: first in, first out', 'big');
         const bw = Math.min(120, half * 0.62), bh = Math.min(34, (H - 110) / Math.max(7, s.st.length)), x = half / 2 - bw / 2;
         out += `<path class="lnk" d="M${x - 8} ${H - 70}V${H - 34}H${x + bw + 8}V${H - 70}"/>`;
         s.st.forEach((v, i) => {
           const y = H - 40 - (i + 1) * (bh + 4), top = i === s.st.length - 1;
           const k = top && s.add ? 'act' : top && s.rm ? 'cmp' : 'def';
           out += `<rect class="cl cl-${k}" x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6"/>` + T(half / 2, y + bh / 2 + 5, v, FILLED.has(k) ? 'on' : '', 'middle', 'font-weight:600');
-          if (top) out += T(x - 12, y + bh / 2 + 5, 'top', 'ptr', 'end');
+          if (top) out += W < 460 ? T(x + bw / 2, y - 8, 'top', 'ptr') : T(x - 12, y + bh / 2 + 5, 'top', 'ptr', 'end');
         });
         const qx0 = half + 16, qw = W - qx0 - 16, n = Math.max(5, s.q.length), size = Math.min(48, (qw - 4 * (n - 1)) / n), qy = H / 2 - size / 2;
         out += `<line class="ln" x1="${qx0}" x2="${W - 16}" y1="${qy - 8}" y2="${qy - 8}"/><line class="ln" x1="${qx0}" x2="${W - 16}" y1="${qy + size + 8}" y2="${qy + size + 8}"/>`;

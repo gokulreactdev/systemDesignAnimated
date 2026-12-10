@@ -76,7 +76,8 @@ const map3 = (W, DD, o = {}) => {
 const ROLE3 = { prim: 'slate', hot: 'red', down: 'dim', soft: 'dim' };
 const node3 = (n, P3, w) => {
   const cls = n.cls || '';
-  return { t: 'block', k: 'n-' + n.id, p: P3(n), s: [w, 0.6, 1.15], onTop: true, c: ROLE3[cls] || 'node', label: n.label, sub: n.sub || undefined,
+  // `device` asks the stage for the object that fits this label; `aside` moves it left to leave room for a stack
+  return { t: 'block', k: 'n-' + n.id, p: P3(n), s: [w, 0.6, 1.15], device: n.kind || true, aside: n.aside, down: cls === 'down' || cls === 'soft', hot: cls === 'hot', c: ROLE3[cls] || 'node', label: n.label, sub: n.sub || undefined,
     tc: cls === 'down' ? 'red' : undefined, stc: cls === 'down' ? 'red' : undefined, pick: !!n.click, pid: n.id, glow: cls === 'hot' };
 };
 const edge3 = (a, b, cls = '') => {

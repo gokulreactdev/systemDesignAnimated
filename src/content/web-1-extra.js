@@ -11,7 +11,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests: the browser asking for HTML, JavaScript or data, and the app server querying the API.' },
-      { c: 'slate', t: 'Slate balls are responses: HTML, the JS bundle, JSON or a late streamed chunk. A slate Screen box means content is visible; its label says if it is clickable.' },
+      { c: 'slate', t: 'Blue balls are responses: HTML, the JS bundle, JSON or a late streamed chunk. A blue Screen box means content is visible; its label says if it is clickable.' },
       { c: 'gold', t: 'Gold balls are build-time traffic when you press Rebuild. A gold Screen box means only a loading skeleton is showing.' },
       { c: 'muted', t: 'A dim Screen box is a blank page. Dim boxes such as App server under SSG are not used by that strategy.' }
     ],
@@ -59,7 +59,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests for files. A red-outlined box is the bottleneck right now, such as the parser paused by a script.' },
-      { c: 'slate', t: 'Slate balls are files arriving: HTML, CSS, app.js, the image and the font. The slate bar on the screen is the header.' },
+      { c: 'slate', t: 'Blue balls are files arriving: HTML, CSS, app.js, the image and the font. The blue bar on the screen is the header.' },
       { c: 'gold', t: 'Gold balls are user clicks and the paint after them. The gold block on the screen is the hero image, the LCP element.' },
       { c: 'muted', t: 'Grey text lines use the fallback font; dark lines use the web font. Lines flash red when the layout shifts.' }
     ],
@@ -107,7 +107,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests going to the CDN. A red bar or red ball means a stale cached file was used: old code with new HTML.' },
-      { c: 'slate', t: 'Slate balls and bars are bytes downloaded from the network. Longer bars mean more time on the wire.' },
+      { c: 'slate', t: 'Blue balls and bars are bytes downloaded from the network. Longer bars mean more time on the wire.' },
       { c: 'gold', t: 'Gold balls and bars are files served straight from the browser cache, with no network trip.' },
       { c: 'muted', t: 'Grey bars are 304 Not Modified answers: a round trip with no body. The thin line before a bar is waiting for the first byte.' }
     ],
@@ -117,7 +117,7 @@ export default {
       'The font starts only after the CSS arrives, unless it is preloaded.',
       'Scripts run one by one on the main thread, shown as purple blocks in the last row.',
       'The page is ready, and the panel shows bytes, requests and cache hits.',
-      'Then the user opens Settings; with lazy routes its chunk loads now, in gold or slate.'
+      'Then the user opens Settings; with lazy routes its chunk loads now, in gold or blue.'
     ],
     try: [
       'Turn on Brotli on a 4G phone and watch downloaded bytes and the waterfall shrink.',

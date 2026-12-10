@@ -11,7 +11,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red dots are GET requests going out, and a red 500 dot is a write the server rejected.' },
-      { c: 'slate', t: 'Slate dots are data coming back or served from the cache. The slate bar on the cache shows how much fresh time is left.' },
+      { c: 'slate', t: 'Blue dots are data coming back or served from the cache. The blue bar on the cache shows how much fresh time is left.' },
       { c: 'gold', t: 'Gold dots are the like being written to the server.' },
       { c: 'muted', t: 'A dimmed component is still loading. A red outline means it just rolled back.' }
     ],
@@ -58,7 +58,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red dots are HTTP requests from the browser. Red dots that vanish halfway are attempts that failed while the network was down.' },
-      { c: 'slate', t: 'Slate dots are HTTP responses, including empty ones. A thick slate line means a long-lived connection is open.' },
+      { c: 'slate', t: 'Blue dots are HTTP responses, including empty ones. A thick blue line means a long-lived connection is open.' },
       { c: 'gold', t: 'Gold dots are events pushed by the server, or frames on the socket. Gold squares in the server log are events not yet on screen.' },
       { c: 'muted', t: 'The grey text under the line says which way data can flow with the current method.' }
     ],
@@ -105,7 +105,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red dots are search requests labelled with the query. A red dot marked abort is a request that was cancelled.' },
-      { c: 'slate', t: 'Slate dots are results coming back from the search API.' },
+      { c: 'slate', t: 'Blue dots are results coming back from the search API.' },
       { c: 'gold', t: 'A gold dot means the results came from the client cache. The gold bar under the box is the debounce timer.' },
       { c: 'red', t: 'A red outline around the results list means it shows results for a different query than the box.' }
     ],

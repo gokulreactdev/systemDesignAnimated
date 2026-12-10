@@ -1,86 +1,69 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from './icons.jsx';
-import { Burst, Reveal, Ring, rise, slideIn, spring } from './motionbits.jsx';
+import { Burst, Reveal, Ring, rise, spring } from './motionbits.jsx';
+import { isBigO } from './PictureIt.jsx';
 import { progress, store, useDone } from '../store.js';
 
 const COL = { red: 'var(--red)', gold: 'var(--gold)', slate: 'var(--slate)', ink: 'var(--ink)', muted: 'var(--muted)' };
 
-/* "In plain words": the lesson boiled down for a beginner, from src/content/*-extra.js. */
-export function Simply({ id, x }) {
+/* Everything there is to read about a lesson, folded away under the pictures. */
+export function ReadMore({ l, x, tries }) {
+  const facts = ((x && x.complexity) || []).filter(([, v]) => !isBigO(v));
   return (
-    <section className="simply" id="simply" aria-labelledby="simply-h">
-      <Reveal className="sec-head">
-        <motion.p variants={rise} className="eyebrow"><Icon n="bulb" />In plain words</motion.p>
-        <motion.h2 variants={rise} id="simply-h">{x.tldr}</motion.h2>
-      </Reveal>
-
-      <div className="simply-grid">
-        <div className="simply-main">
-          <motion.blockquote className="analogy" initial={{ opacity: 0, scale: 0.97 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, amount: 0.5 }} transition={spring}>
-            <span className="analogy-tag">Think of it like this</span>
-            <p>{x.analogy}</p>
-          </motion.blockquote>
-
-          <h3 className="mini-h">The big ideas</h3>
-          <Reveal className="ideas" gap={0.09}>
-            {x.ideas.map((d, i) => (
-              <motion.article key={i} className="idea" variants={rise} whileHover={{ y: -4 }} transition={spring}>
-                <span className="idea-n">{i + 1}</span>
-                <h4>{d.t}</h4>
-                <p>{d.d}</p>
-              </motion.article>
-            ))}
-          </Reveal>
-
-          {x.walk && x.walk.length > 0 && (
-            <>
-              <h3 className="mini-h">What you are watching</h3>
-              <Reveal as="ol" className="walk" gap={0.1}>
-                {x.walk.map((w, i) => (
-                  <motion.li key={i} variants={slideIn}><span className="walk-dot">{i + 1}</span><p>{w}</p></motion.li>
-                ))}
-              </Reveal>
-            </>
+    <details className="more" id="deep">
+      <summary><Icon n="book" /><span>Read the full notes</span><Icon n="down" className="more-v" /></summary>
+      <div className="more-in">
+        <div className="more-main">
+          {x && <p className="analogy">{x.analogy}</p>}
+          <div className="prose" dangerouslySetInnerHTML={{ __html: l.body }} />
+          {x && x.walk && x.walk.length > 0 && (
+            <div className="prose"><h3>What happens on the stage</h3><ol>{x.walk.map((w, i) => <li key={i}>{w}</li>)}</ol></div>
           )}
         </div>
-
-        <aside className="simply-side">
-          {x.read && x.read.length > 0 && (
-            <Reveal className="card read" gap={0.08}>
-              <h3 className="mini-h"><Icon n="eye" />How to read the animation</h3>
-              {x.read.map((r, i) => (
-                <motion.p key={i} variants={rise} className="read-row">
-                  <i className="chip" style={{ '--c': COL[r.c] || 'var(--ink)' }} />{r.t}
-                </motion.p>
-              ))}
-            </Reveal>
+        <aside className="facts">
+          {tries && x && x.try && x.try.length > 0 && <TryList id={l.id} items={x.try} />}
+          {x && x.read && x.read.length > 0 && (
+            <section>
+              <h3>What the colours mean</h3>
+              {x.read.map((r, i) => <p key={i} className="read-row"><i className="chip" style={{ '--c': COL[r.c] || 'var(--ink)' }} />{r.t}</p>)}
+            </section>
           )}
-          {x.try && x.try.length > 0 && <TryList id={id} items={x.try} />}
-          {x.complexity && x.complexity.length > 0 && (
-            <Reveal className="card" gap={0.06}>
-              <h3 className="mini-h"><Icon n="spark" />Numbers to remember</h3>
-              <dl className="cx">
-                {x.complexity.map(([k, v], i) => (
-                  <motion.div key={i} variants={rise}><dt>{k}</dt><dd>{v}</dd></motion.div>
-                ))}
-              </dl>
-            </Reveal>
+          {facts.length > 0 && (
+            <section>
+              <h3>Numbers to remember</h3>
+              <dl className="cx">{facts.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            </section>
           )}
-          {x.pitfalls && x.pitfalls.length > 0 && (
-            <Reveal className="card pit" gap={0.08}>
-              <h3 className="mini-h"><Icon n="warn" />Common mistakes</h3>
-              {x.pitfalls.map((p, i) => <motion.p key={i} variants={rise}>{p}</motion.p>)}
-            </Reveal>
+          {x && x.pitfalls && x.pitfalls.length > 0 && (
+            <section>
+              <h3>Common mistakes</h3>
+              <ul className="pit">{x.pitfalls.map((p, i) => <li key={i}>{p}</li>)}</ul>
+            </section>
+          )}
+          {l.table && (
+            <section>
+              <h3>{l.table.title}</h3>
+              <div className="tblw"><table>
+                <thead><tr>{l.table.head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+                <tbody>{l.table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j && l.table.mono !== false ? 'mono' : ''}>{c}</td>)}</tr>)}</tbody>
+              </table></div>
+            </section>
+          )}
+          {l.practice && (
+            <section>
+              <h3>{l.practice.title || 'Practice'}</h3>
+              <ol className="practice">{l.practice.items.map((p, i) => <li key={i}>{p}</li>)}</ol>
+            </section>
           )}
         </aside>
       </div>
-    </section>
+    </details>
   );
 }
 
 /* Experiments to run on the animation above; ticks are remembered per lesson. */
-function TryList({ id, items }) {
+export function TryList({ id, items }) {
   const [on, setOn] = useState(() => new Set(store.get('mp-try-' + id, [])));
   const flip = i => setOn(s => {
     const n = new Set(s);
@@ -89,8 +72,8 @@ function TryList({ id, items }) {
     return n;
   });
   return (
-    <Reveal className="card try" gap={0.08}>
-      <h3 className="mini-h"><Icon n="flask" />Try this on the animation</h3>
+    <Reveal as="section" className="try" gap={0.08}>
+      <h3>Try this on the stage</h3>
       <ul>
         {items.map((t, i) => (
           <motion.li key={i} variants={rise}>
@@ -103,7 +86,6 @@ function TryList({ id, items }) {
           </motion.li>
         ))}
       </ul>
-      <p className="note">{on.size} of {items.length} tried. Scroll up to the stage and give it a go.</p>
     </Reveal>
   );
 }
@@ -129,12 +111,11 @@ export function Quiz({ id, quiz: source }) {
   const choose = k => { if (!answered) setPicks(p => { const n = [...p]; n[qi] = k; return n; }); };
   const next = () => { if (qi < quiz.length - 1) setQi(qi + 1); else setFinished(true); };
   const restart = () => { setQuiz(shuffle(source)); setPicks([]); setQi(0); setFinished(false); };
-  const verdict = score === quiz.length ? 'Perfect. You have got this one.' : score >= quiz.length - 1 ? 'Nearly there. Have a look at the one you missed.' : 'Worth another look: replay the animation and read the plain-words section, then try again.';
+  const verdict = score === quiz.length ? 'Perfect. You have got this one.' : score >= quiz.length - 1 ? 'Nearly there. Have a look at the one you missed.' : 'Worth another look: replay the animation, then try again.';
 
   return (
     <section className="quiz" id="quiz" aria-labelledby="quiz-h">
       <div className="quiz-head">
-        <p className="eyebrow"><Icon n="quiz" />Check yourself</p>
         <h2 id="quiz-h">Quick quiz</h2>
         <div className="qdots" aria-hidden="true">
           {quiz.map((qq, i) => (
@@ -144,7 +125,6 @@ export function Quiz({ id, quiz: source }) {
       </div>
 
       <div className="quiz-body">
-        <AnimatePresence mode="wait" initial={false}>
           {finished ? (
             <motion.div key="end" className="qend" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={spring}>
               {score === quiz.length && <Burst />}
@@ -188,7 +168,6 @@ export function Quiz({ id, quiz: source }) {
               </AnimatePresence>
             </motion.div>
           )}
-        </AnimatePresence>
       </div>
     </section>
   );

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Icon } from './icons.jsx';
 import Stage3D from '../three/Stage3D.jsx';
 import { DSA3D } from '../three/scenes-dsa.js';
-import { hasWebGL, setMode, store, useMode } from '../store.js';
-import { AnimatePresence, motion } from 'motion/react';
+import { hasWebGL, setMode, useMode } from '../store.js';
+import { motion } from 'motion/react';
 import { spring } from './motionbits.jsx';
 import { App as Reg } from '../registry.js';
 
@@ -11,7 +11,7 @@ const DELAYS = [1800, 1300, 950, 700, 480, 320, 200, 110, 50];
 
 export function Legend({ items }) {
   if (!items || !items.length) return null;
-  return <div className="legend">{items.map(([c, t], i) => <span key={i}><i style={{ background: c }} />{t}</span>)}</div>;
+  return <div className="legend mat">{items.map(([c, t], i) => <span key={i}><i style={{ background: c }} />{t}</span>)}</div>;
 }
 
 export function ModeToggle({ mode, has3d }) {
@@ -31,29 +31,37 @@ export function ModeToggle({ mode, has3d }) {
   );
 }
 
+export function PlayButton({ playing, onClick, className = '' }) {
+  return (
+    <motion.button type="button" className={'ib play ' + className} aria-label={playing ? 'Pause' : 'Play'} onClick={onClick} whileTap={{ scale: 0.9 }}>
+        <motion.span key={playing ? 'pa' : 'pl'} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.12 }}><Icon n={playing ? 'pause' : 'play'} /></motion.span>
+    </motion.button>
+  );
+}
+
 /* The 2D drawing: the lesson's own SVG renderer, sized to its box. */
 export function FlatFig({ height, alt, render, onPointerDown }) {
   const fig = useRef();
   const [sz, setSz] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
-    const el = fig.current;
-    const ro = new ResizeObserver(() => setSz({ w: el.clientWidth, h: el.clientHeight }));
+    const el = fig.current.querySelector('svg'); // the drawing area, below the stage bar
+    const ro = new ResizeObserver(([e]) => setSz({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   let html = '';
   if (sz.w && render) { try { html = render(sz.w, sz.h); } catch (e) { console.error(e); } }
   return (
-    <div className="fig" ref={fig} style={{ minHeight: height }}>
+    <div className="fig mat" ref={fig} style={{ minHeight: height }}>
       <svg role="img" aria-label={alt} dangerouslySetInnerHTML={{ __html: html }} onPointerDown={onPointerDown} />
     </div>
   );
 }
 
-const initVals = v => Object.fromEntries((v.fields || []).map(f => [f.id, f.value]));
-const initOpts = v => Object.fromEntries((v.options || []).map(o => [o.id, o.value]));
+export const initVals = v => Object.fromEntries((v.fields || []).map(f => [f.id, f.value]));
+export const initOpts = v => Object.fromEntries((v.options || []).map(o => [o.id, o.value]));
 
-function compute(v, vals, opts) {
+export function compute(v, vals, opts) {
   try {
     const data = v.parse(vals, opts);
     let frames = v.frames(data, opts);
@@ -78,8 +86,6 @@ export default function FramePlayer({ l, v }) {
   const [playing, setPlaying] = useState(() => !Reg.reduced && !run.err);
   const [speed, setSpeed] = useState(v.speed || 5);
   const host = useRef();
-  const [coach, setCoachS] = useState(() => !store.get('mp-coached', false));
-  const setCoach = c => { setCoachS(c); if (!c) store.set('mp-coached', true); };
   const { frames, data, err, pseudo } = run;
   const f = frames[Math.min(i, frames.length - 1)];
 
@@ -127,36 +133,45 @@ export default function FramePlayer({ l, v }) {
   return (
     <div className="viz" ref={host}>
       <div className="stagecol">
-        <div className="stagebar">
-          <span className="stepn">Step {i + 1} of {frames.length}</span>
-          <ModeToggle mode={mode} has3d={hasWebGL && !!scene} />
+        <div className="stagewrap">
+          <div className="stagebar">
+            <span className="live">Step {i + 1} of {frames.length}</span>
+            <ModeToggle mode={mode} has3d={hasWebGL && !!scene} />
+          </div>
+          {use3d
+            ? <Stage3D build={build3d} height={height} label={v.alt || 'Animation'} />
+            : <FlatFig height={v.height || 360} alt={v.alt || 'Animation'} render={f.s ? (W, H) => v.draw(f.s, W, H, data, opts) : null} />}
         </div>
-        {use3d
-          ? <Stage3D build={build3d} height={height} label={v.alt || 'Animation'} />
-          : <FlatFig height={v.height || 360} alt={v.alt || 'Animation'} render={f.s ? (W, H) => v.draw(f.s, W, H, data, opts) : null} />}
-        <div className="stepbar" aria-hidden="true"><motion.i initial={false} animate={{ scaleX: frames.length > 1 ? i / (frames.length - 1) : 1 }} transition={{ type: 'spring', stiffness: 260, damping: 30 }} /></div>
-        <p className={'cap' + (err ? ' err' : '')} aria-live="polite">
-          <motion.span key={i + ':' + (f.msg || '')} className="cap-t" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>{f.msg || ''}</motion.span>
+        <p className={'cap big' + (err ? ' err' : '')} aria-live="polite">
+          <motion.span key={i + ':' + (f.msg || '')} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>{f.msg || ''}</motion.span>
         </p>
         <div className="ctrls">
+          <div className="transport">
+            <PlayButton playing={playing} className={!playing && i === 0 && !err ? 'beckon' : ''} onClick={togglePlay} />
+            <button type="button" className="ib" aria-label="Back to start" onClick={() => { setPlaying(false); setI(0); }}><Icon n="reset" /></button>
+            <button type="button" className="ib" aria-label="Previous step" onClick={() => stepBy(-1)}><Icon n="prev" /></button>
+            <button type="button" className="ib" aria-label="Next step" onClick={() => stepBy(1)}><Icon n="next" /></button>
+            <span className="ruler"><input type="range" min="0" max={frames.length - 1} value={i} aria-label="Step" style={{ '--k': frames.length > 1 ? i / (frames.length - 1) : 1 }} onChange={e => { setPlaying(false); setI(+e.target.value); }} /></span>
+            <label className="speed">Speed <input type="range" min="1" max="9" value={speed} aria-label="Speed" onChange={e => setSpeed(+e.target.value)} /></label>
+          </div>
           <form className="inputs" onSubmit={e => { e.preventDefault(); rebuild(vals, opts, true); }}>
-            {(v.fields || []).map(fd => (
-              <label key={fd.id}>{fd.label}
-                <input type="text" value={vals[fd.id]} style={{ width: (fd.w || 12) + 'em' }} spellCheck="false" autoComplete="off"
-                  onChange={e => setVals(o => ({ ...o, [fd.id]: e.target.value }))} />
-              </label>
-            ))}
             {(v.options || []).map(o => (
               <label key={o.id}>{o.label}
                 <select value={opts[o.id]} onChange={e => {
                   const no = { ...opts, [o.id]: e.target.value };
                   setOpts(no);
                   if (v.onOption) v.onOption(o.id, e.target.value, host.current);
-                  rebuild(vals, no, false);
+                  rebuild(vals, no, !Reg.reduced);
                 }}>{o.choices.map(([val, lab]) => <option key={val} value={val}>{lab}</option>)}</select>
               </label>
             ))}
-            <button type="submit" className="btn">Run</button>
+            {(v.fields || []).map(fd => (
+              <label key={fd.id}>{fd.label}
+                <input type="text" value={vals[fd.id]} style={{ width: (fd.w || 12) + 'em' }} spellCheck="false" autoComplete="off"
+                  onChange={e => setVals(o => ({ ...o, [fd.id]: e.target.value }))} />
+              </label>
+            ))}
+            <button type="submit" className="btn ghost">Run</button>
             {v.random && <button type="button" className="btn ghost" onClick={() => {
               const r = v.random(opts);
               const nv = { ...vals };
@@ -165,33 +180,11 @@ export default function FramePlayer({ l, v }) {
               rebuild(nv, opts, true);
             }}>Random</button>}
           </form>
-          <div className="transport">
-            <button type="button" className="ib" aria-label="Back to start" onClick={() => { setPlaying(false); setI(0); }}><Icon n="reset" /></button>
-            <button type="button" className="ib" aria-label="Previous step" onClick={() => stepBy(-1)}><Icon n="prev" /></button>
-            <span className="playwrap">
-              <motion.button type="button" className={'ib play' + (!playing && i === 0 && !err ? ' beckon' : '')} aria-label={playing ? 'Pause' : 'Play'} onClick={() => { setCoach(false); togglePlay(); }} whileTap={{ scale: 0.88 }} whileHover={{ scale: 1.06 }}>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span key={playing ? 'pa' : 'pl'} initial={{ scale: 0.4, opacity: 0, rotate: -40 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ duration: 0.15 }}><Icon n={playing ? 'pause' : 'play'} /></motion.span>
-                </AnimatePresence>
-              </motion.button>
-              <AnimatePresence>
-                {coach && (
-                  <motion.span className="coach" role="note" initial={{ opacity: 0, y: 8, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6 }} transition={spring}>
-                    {playing ? 'Playing. Pause anytime, or step with the arrow keys' : 'Press play, or step with the arrow keys'}
-                    <button type="button" aria-label="Dismiss tip" onClick={() => setCoach(false)}>×</button>
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </span>
-            <button type="button" className="ib" aria-label="Next step" onClick={() => stepBy(1)}><Icon n="next" /></button>
-            <input type="range" className="scrub" min="0" max={frames.length - 1} value={i} aria-label="Step" onChange={e => { setPlaying(false); setI(+e.target.value); }} />
-            <label className="speed">Speed <input type="range" min="1" max="9" value={speed} aria-label="Speed" onChange={e => setSpeed(+e.target.value)} /></label>
-          </div>
         </div>
       </div>
       <div className="side-panel">
         {v.pseudo && (
-          <>
+          <div className="live-panel">
             <h3>{v.pseudoTitle || 'Pseudocode'}</h3>
             <ol className="pseudo">{pseudo.map((line, k) => (
               <li key={k} className={k === f.line ? 'on' : ''}>
@@ -199,7 +192,7 @@ export default function FramePlayer({ l, v }) {
                 <span className="pseudo-t">{line.replace(/\s{2,}#/, '  #')}</span>
               </li>
             ))}</ol>
-          </>
+          </div>
         )}
         <div className="extra" dangerouslySetInnerHTML={{ __html: extra }} />
         <Legend items={v.legend} />

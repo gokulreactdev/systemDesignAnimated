@@ -11,7 +11,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are events and requests going out: a tap, a load, a GET to the server.' },
-      { c: 'slate', t: 'Slate blue balls are state and data coming back toward the screen.' },
+      { c: 'slate', t: 'Blue balls are state and data coming back toward the screen.' },
       { c: 'gold', t: 'Gold balls are writes: saving server data to the database, or the query to saved state.' },
       { c: 'muted', t: 'The shaded area is the app process. Everything inside it lives in memory and dies when the process is killed.' }
     ],
@@ -58,7 +58,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls carry changes from a phone to the server, or a request to pull what changed.' },
-      { c: 'slate', t: 'Slate blue balls are acknowledgements from the server. Only then does the phone clear those outbox entries.' },
+      { c: 'slate', t: 'Blue balls are acknowledgements from the server. Only then does the phone clear those outbox entries.' },
       { c: 'gold', t: 'Gold balls carry changes down to the other phone. Gold rows and gold cubes are edits still waiting in an outbox.' },
       { c: 'red', t: 'A red dashed link means that phone is offline. A red flash on a server row marks a conflict.' }
     ],
@@ -105,7 +105,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests going out: payments, image loads and cache lookups.' },
-      { c: 'slate', t: 'Slate blue balls are responses coming back, labelled paid, replayed, memory or disk.' },
+      { c: 'slate', t: 'Blue balls are responses coming back, labelled paid, replayed, memory or disk.' },
       { c: 'gold', t: 'Gold balls are batched analytics events. Gold image tiles on the phone came from the network.' },
       { c: 'red', t: 'Red balls with an outline were lost, timed out or had no signal. The radio block glows red at high power.' }
     ],

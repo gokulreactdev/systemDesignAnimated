@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { animate, motion, useInView, useScroll, useSpring } from 'motion/react';
+import { useState } from 'react';
+import { motion } from 'motion/react';
 
 /* Small shared animation pieces built on Motion. MotionConfig reducedMotion="user" in App
    turns their movement off for people who ask their system for less motion. */
@@ -16,11 +16,6 @@ export const rise = {
   hidden: { opacity: 0, y: 18 },
   show: { opacity: 1, y: 0, transition: soft }
 };
-export const slideIn = {
-  hidden: { opacity: 0, x: -18 },
-  show: { opacity: 1, x: 0, transition: soft }
-};
-
 export function Reveal({ as = 'div', children, gap, delay, className, amount = 0.2, ...rest }) {
   const M = motion[as];
   return (
@@ -28,26 +23,6 @@ export function Reveal({ as = 'div', children, gap, delay, className, amount = 0
       {children}
     </M>
   );
-}
-
-/* A number that counts up the first time it is seen. */
-export function CountUp({ to, dur = 1.1 }) {
-  const ref = useRef();
-  const seen = useInView(ref, { once: true });
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (!seen) return;
-    const c = animate(0, to, { duration: dur, ease: [0.16, 1, 0.3, 1], onUpdate: x => setV(Math.round(x)) });
-    return () => c.stop();
-  }, [seen, to, dur]);
-  return <span ref={ref}>{v}</span>;
-}
-
-/* Thin bar along the top of the window showing how far down the page you are. */
-export function ScrollBar() {
-  const { scrollYProgress } = useScroll();
-  const x = useSpring(scrollYProgress, { stiffness: 200, damping: 30, restDelta: 0.001 });
-  return <motion.div className="scrollbar" style={{ scaleX: x }} aria-hidden="true" />;
 }
 
 /* Progress ring: an SVG circle that draws itself to `value` (0..1). */

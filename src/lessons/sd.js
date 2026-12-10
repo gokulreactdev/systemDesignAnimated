@@ -403,9 +403,9 @@ scene(W, DD) {
             RG.forEach(r => items.push(edge3(r.u, r.e, on ? '' : 'dash'), edge3(r.e, O, 'dash')));
             RG.forEach(r => {
               const live = [...r.cache.values()].filter(t => t > clk.t).length;
-              items.push(node3(r.u, P3, w), node3({ ...r.e, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off' }, P3, w));
+              items.push(node3(r.u, P3, w), node3({ ...r.e, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off', aside: true }, P3, w));
               const p = P3(r.e);
-              for (let k = 0; k < (on ? live : 0); k++) items.push({ t: 'block', k: `cf-${r.e.id}-${k}`, nofit: true, p: [p[0] - w / 2 + 0.2 + k * 0.28, 0, p[2] - 0.85], s: [0.22, 0.22, 0.22], c: 'slate', glow: true, plain: true });
+              for (let k = 0; k < (on ? live : 0); k++) items.push({ t: 'block', k: `cf-${r.e.id}-${k}`, nofit: true, p: [p[0] + w * 0.16 + (k % 2) * 0.27, 0.6 + Math.floor(k / 2) * 0.23, p[2]], s: [0.22, 0.22, 0.22], c: 'slate', glow: true, plain: true });
             });
             items.push(node3({ ...O, cls: 'prim' }, P3, w * 1.1));
             return { items };
@@ -533,9 +533,9 @@ scene(W, DD) {
             items.push(node3(WR, P3, w), node3(RD, P3, w));
             const top = Math.max(...D.map(d => d.ver)), base = Math.max(0, top - 10);
             D.forEach(d => {
-              items.push(node3({ ...d, cls: !d.up ? 'down' : d.role === 'primary' ? 'prim' : '', sub: d.up ? `${d.role} · v${d.ver}` : 'down: click' }, P3, w));
+              items.push(node3({ ...d, cls: !d.up ? 'down' : d.role === 'primary' ? 'prim' : '', sub: d.up ? `${d.role} · v${d.ver}` : 'down: click', aside: true }, P3, w));
               const q = P3(d);
-              for (let v = base + 1; v <= d.ver; v++) items.push({ t: 'block', k: `v-${d.id}-${v}`, nofit: true, p: [q[0], (v - base - 1) * 0.1, q[2] - 0.95], s: [w * 0.5, 0.075, 0.45], c: d.up ? 'gold' : 'dim', glow: d.up && v === d.ver, plain: true });
+              for (let v = base + 1; v <= d.ver; v++) items.push({ t: 'block', k: `v-${d.id}-${v}`, nofit: true, p: [q[0] + w * 0.27, 0.6 + (v - base - 1) * 0.1, q[2]], s: [w * 0.32, 0.075, 0.45], c: d.up ? 'gold' : 'dim', glow: d.up && v === d.ver, plain: true });
             });
             return { items };
           },
@@ -592,7 +592,8 @@ scene(W, DD) {
         const clk = Clock();
         const KEYS = Array.from({ length: 48 }, (_, i) => 'user:' + (i + 1)).map(k => ({ k, a: fmix(k) }));
         let servers = [{ n: 'S1', c: 0 }, { n: 'S2', c: 1 }, { n: 'S3', c: 2 }], nid = 3, v = 1, pts = [], own = {}, moved = {}, last = null;
-        const build = () => { pts = servers.flatMap(s => Array.from({ length: v }, (_, i) => ({ s, a: fmix(s.n + '#' + i), i }))).sort((x, y) => x.a - y.a); };
+        // The prefix is a salt picked so the first servers do not land on top of each other.
+        const build = () => { pts = servers.flatMap(s => Array.from({ length: v }, (_, i) => ({ s, a: fmix('ring1373:' + s.n + '#' + i), i }))).sort((x, y) => x.a - y.a); };
         const ownerOf = a => { for (const p of pts) if (p.a >= a) return p.s; return pts[0].s; };
         const assign = () => { const o = {}; KEYS.forEach(x => (o[x.k] = ownerOf(x.a).n)); return o; };
         const modN = list => { const o = {}; const names = list.map(s => s.n); KEYS.forEach(x => (o[x.k] = names[Math.floor(x.a * 4294967296) % names.length])); return o; };
@@ -810,10 +811,9 @@ scene(W, DD) {
             const c = P3(Q), tw = Math.min(W * 0.3, 4.4), td = 0.8;
             items.push({ t: 'block', k: 'qbase', p: c, s: [tw + 0.12, 0.05, td + 0.12], c: 'panel', plain: true, noPop: true });
             items.push({ t: 'block', k: 'n-q', p: c, s: [tw, 0.66, td], c: 'glass', o: 0.16, plain: true, noPop: true });
-            items.push({ t: 'text', k: 'ql', p: [c[0], 1.15, c[2]], text: `Queue: ${q.length} waiting`, size: 0.28, c: 'ink', bill: true });
-            const cube = 0.3, gap = 0.06, room = Math.floor((tw - 0.2) / (cube + gap)), fit = q.length > room ? room - 1 : room;
+            items.push({ t: 'text', k: 'ql', p: [c[0], 1.6, c[2]], text: `Queue: ${q.length} waiting`, size: 0.28, c: 'ink', bill: true });
+            const cube = 0.3, gap = 0.06, room = Math.floor((tw - 0.2) / (cube + gap)), fit = room;
             q.slice(0, fit).forEach((m, i) => items.push({ t: 'block', k: 'm' + m.id, nofit: true, p: [c[0] + tw / 2 - 0.1 - cube / 2 - i * (cube + gap), 0.08, c[2]], s: [cube, 0.42, cube * 1.3], c: m.tries ? 'red' : 'gold', glow: true, plain: true }));
-            if (q.length > fit) items.push({ t: 'text', k: 'qmore', nofit: true, p: [c[0] - tw / 2 + 0.25, 0.75, c[2]], text: '+' + (q.length - fit), size: 0.26, c: 'gold', bill: true });
             items.push({ t: 'text', k: 'qf', p: [c[0] + tw / 2 - 0.1, 0.02, c[2] + td / 2 + 0.3], text: 'front', size: 0.22, c: 'muted', flat: true, ax: 'right' });
             items.push({ t: 'text', k: 'qb', p: [c[0] - tw / 2 + 0.1, 0.02, c[2] + td / 2 + 0.3], text: 'back', size: 0.22, c: 'muted', flat: true, ax: 'left' });
             for (let i = 0; i < n; i++) {
@@ -1313,10 +1313,10 @@ payments = CircuitBreaker()
           tick(dt) { clk.tick(dt); net.tick(dt); if (auto) { ta += dt; if (ta > 900) { ta = 0; open(links[zp()].code); } } },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [edge3(CLn, AP), edge3(AP, ID), edge3(AP, CA), edge3(AP, DB)];
-            items.push(node3(CLn, P3, w), node3({ ...AP, sub: 'stateless' }, P3, w), node3({ ...ID, sub: 'at ' + counter }, P3, w), node3({ ...CA, sub: `${cache.size} of 3 links` }, P3, w), node3({ ...DB, sub: `${links.length} rows` }, P3, w));
+            items.push(node3(CLn, P3, w), node3({ ...AP, sub: 'stateless' }, P3, w), node3({ ...ID, sub: 'at ' + counter }, P3, w), node3({ ...CA, sub: `${cache.size} of 3 links`, aside: true }, P3, w), node3({ ...DB, sub: `${links.length} rows`, aside: true }, P3, w));
             const ca = P3(CA), db = P3(DB);
-            [...cache.keys()].forEach((code, i) => items.push({ t: 'block', k: 'cc-' + code, nofit: true, p: [ca[0] - 0.42 + i * 0.42, 0, ca[2] - 0.9], s: [0.32, 0.3, 0.32], c: 'gold', glow: true, plain: true }));
-            links.slice(0, 12).forEach((l, i) => items.push({ t: 'block', k: 'row-' + l.code, nofit: true, p: [db[0], (Math.min(links.length, 12) - 1 - i) * 0.09, db[2] - 0.95], s: [w * 0.55, 0.065, 0.45], c: i ? 'slate' : 'gold', glow: !i, plain: true }));
+            [...cache.keys()].forEach((code, i) => items.push({ t: 'block', k: 'cc-' + code, nofit: true, p: [ca[0] + w * 0.27, 0.6 + i * 0.25, ca[2]], s: [0.34, 0.22, 0.34], c: 'gold', glow: true, plain: true }));
+            links.slice(0, 12).forEach((l, i) => items.push({ t: 'block', k: 'row-' + l.code, nofit: true, p: [db[0], (Math.min(links.length, 12) - 1 - i) * 0.07 + 0.6, db[2]], s: [w * 0.32, 0.05, 0.45], c: i ? 'slate' : 'gold', glow: !i, plain: true }));
             return { items };
           },
           packets: (W, DD) => net.pk3(map3(W, DD)),

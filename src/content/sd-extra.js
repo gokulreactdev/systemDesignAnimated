@@ -11,7 +11,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests travelling outward, away from the browser and toward the data.' },
-      { c: 'slate', t: 'Slate blue balls are answers coming back toward the browser.' },
+      { c: 'slate', t: 'Blue balls are answers coming back toward the browser.' },
       { c: 'ink', t: 'The link that lights up is the hop happening right now. Each hop is added to the step list with its time.' },
       { c: 'muted', t: 'Small labels under DNS and Cache show whether they are cached, warm or cold.' }
     ],
@@ -58,7 +58,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests flowing from users to the balancer and on to a server. Red balls labelled 503 or error are failures.' },
-      { c: 'slate', t: 'Slate blue balls are responses heading back to users.' },
+      { c: 'slate', t: 'Blue balls are responses heading back to users.' },
       { c: 'gold', t: 'Gold cubes stacked beside a server are requests waiting in that server\'s queue.' },
       { c: 'red', t: 'A glowing red server has more than three requests queued: it is overloaded.' },
       { c: 'muted', t: 'A dark server with a dashed red link is down and gets no traffic.' }
@@ -106,7 +106,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests: "get" to the cache, "select" to the database, and red "miss" replies from the cache.' },
-      { c: 'slate', t: 'Slate blue balls carry data back to the app, from the cache on a hit or from the database after a miss.' },
+      { c: 'slate', t: 'Blue balls carry data back to the app, from the cache on a hit or from the database after a miss.' },
       { c: 'gold', t: 'Gold balls labelled "set" are the app writing a value into the cache after a miss.' },
       { c: 'slate', t: 'Blocks in the cache panel are stored keys. A block that flashes was just added or hit. The rightmost one is next out.' },
       { c: 'red', t: 'Red "evicted" text names the key that was just thrown out to make room.' }
@@ -154,7 +154,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests: from users to their edge, or from an edge to the origin on a miss.' },
-      { c: 'slate', t: 'Slate blue balls are files served by the nearby edge.' },
+      { c: 'slate', t: 'Blue balls are files served by the nearby edge.' },
       { c: 'gold', t: 'Gold balls are files coming from the origin in Virginia, which is the slow path.' },
       { c: 'slate', t: 'Small glowing cubes beside each edge count the files it has cached right now.' },
       { c: 'muted', t: 'Dim edges mean the CDN is turned off.' }
@@ -202,9 +202,9 @@ export default {
     read: [
       { c: 'red', t: 'Red balls are write and read requests. A red reply labelled stale means the reader got an old version.' },
       { c: 'gold', t: 'Gold balls labelled with a version, like v5, are changes copied from the primary to replicas.' },
-      { c: 'slate', t: 'Slate blue balls are replies: ok after a write, a fresh version after a read, or an ack in sync mode.' },
+      { c: 'slate', t: 'Blue balls are replies: ok after a write, a fresh version after a read, or an ack in sync mode.' },
       { c: 'gold', t: 'The gold slabs behind each database are the versions it holds; a taller stack is more up to date.' },
-      { c: 'muted', t: 'A dark database is down. The slate one is the current primary.' }
+      { c: 'muted', t: 'A dark database is down. The blue one is the current primary.' }
     ],
     walk: [
       'The writer sends writes to the primary database.',
@@ -249,7 +249,7 @@ export default {
     ],
     read: [
       { c: 'muted', t: 'Each server has its own colour. Ring arcs and small key balls in that colour belong to that server.' },
-      { c: 'red', t: 'Here colour means owner, not error: S1 starts red, S2 slate and S3 gold.' },
+      { c: 'red', t: 'Here colour means owner, not error: S1 starts red, S2 blue and S3 gold.' },
       { c: 'ink', t: 'Big labelled balls on the ring are servers. Smaller balls of the same colour are their extra virtual nodes.' },
       { c: 'gold', t: 'Key balls that rise and glow just changed owner after the last change.' }
     ],
@@ -296,7 +296,7 @@ export default {
     read: [
       { c: 'red', t: 'Red balls are new messages travelling from producers into the queue.' },
       { c: 'gold', t: 'Gold balls are messages delivered from the queue to a consumer. Gold cubes in the queue are messages waiting, front on the right.' },
-      { c: 'slate', t: 'Slate blue balls labelled ack mean a consumer finished a message and it can be deleted.' },
+      { c: 'slate', t: 'Blue balls labelled ack mean a consumer finished a message and it can be deleted.' },
       { c: 'red', t: 'A red cube in the queue is a message being retried after a missed ack.' },
       { c: 'muted', t: 'A dark consumer has crashed and restarts after 3 seconds.' }
     ],
@@ -343,9 +343,9 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls going right are requests. Red balls labelled 429 coming back are rejections.' },
-      { c: 'slate', t: 'Slate blue balls are allowed requests going to the API and 200 responses returning.' },
+      { c: 'slate', t: 'Blue balls are allowed requests going to the API and 200 responses returning.' },
       { c: 'gold', t: 'Gold balls in the bucket are tokens; dim slots are empty. In window modes, a thin gold bar shows time passing in the current second.' },
-      { c: 'slate', t: 'On the timeline, tall slate marks were allowed and short red marks were rejected, over the last 10 seconds.' },
+      { c: 'slate', t: 'On the timeline, tall blue marks were allowed and short red marks were rejected, over the last 10 seconds.' },
       { c: 'red', t: 'In window modes, the usage bar turns red when the limit is reached.' }
     ],
     walk: [
@@ -392,7 +392,7 @@ export default {
     read: [
       { c: 'red', t: 'Red balls are requests from clients. Red replies labelled error, unavailable or old are failures or stale answers.' },
       { c: 'gold', t: 'Gold balls are replication from Node A to Node B. During a partition they stop halfway.' },
-      { c: 'slate', t: 'Slate blue balls are successful replies such as ok, ack or a fresh value.' },
+      { c: 'slate', t: 'Blue balls are successful replies such as ok, ack or a fresh value.' },
       { c: 'red', t: 'The red wall labelled partition shows the cut network. Node B turns red when it holds an older value than A.' }
     ],
     walk: [
@@ -437,7 +437,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests. Red replies labelled 503, timeout or try later are failures.' },
-      { c: 'slate', t: 'Slate blue balls are successful replies. A slate breaker block means the breaker is closed.' },
+      { c: 'slate', t: 'Blue balls are successful replies. A blue breaker block means the breaker is closed.' },
       { c: 'red', t: 'A red breaker block means open: calls fail fast. A glowing red Gateway or Orders block is full.' },
       { c: 'gold', t: 'A gold breaker block means half-open: one trial call is testing Payments.' },
       { c: 'muted', t: 'A dark Payments block with a dashed link means it is hanging.' }
@@ -485,7 +485,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests: POST, next id, INSERT, GET, cache lookups and SELECT. A red miss means the cache did not have the code.' },
-      { c: 'slate', t: 'Slate blue balls are responses: the new ID, the short link, a cache hit, or the 301 redirect.' },
+      { c: 'slate', t: 'Blue balls are responses: the new ID, the short link, a cache hit, or the 301 redirect.' },
       { c: 'gold', t: 'A gold ball labelled set is the app filling the cache. Gold cubes above the cache are the links it holds (up to 3).' },
       { c: 'slate', t: 'Slabs behind the database are stored rows. The newest row glows gold.' }
     ],

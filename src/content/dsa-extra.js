@@ -12,7 +12,7 @@ export default {
       { t: 'The shape wins at scale', d: 'For tiny inputs every class looks fine. Past a few thousand items, the gap between O(n log n) and O(n²) becomes seconds versus hours.' }
     ],
     read: [
-      { c: 'slate', t: 'Slate blue line: O(1), flat no matter how big n gets' },
+      { c: 'slate', t: 'Blue line: O(1), flat no matter how big n gets' },
       { c: 'gold', t: 'Gold line: O(n), a straight line that grows with n' },
       { c: 'red', t: 'Red line: O(n²), which leaves the top of the chart around n = 16' },
       { c: 'ink', t: 'Ink line (white in dark mode): O(2ⁿ), which leaves the chart around n = 8' },
@@ -61,7 +61,7 @@ export default {
     read: [
       { c: 'red', t: 'Red raised blocks: the two items under L and R being added' },
       { c: 'red', t: 'Red L and R labels with dots in front: where each pointer is now' },
-      { c: 'slate', t: 'Slate blue blocks: the pair that adds up to the target' },
+      { c: 'slate', t: 'Blue blocks: the pair that adds up to the target' },
       { c: 'muted', t: 'Dark, flattened blocks: items ruled out that can never be in the answer' }
     ],
     walk: [
@@ -69,7 +69,7 @@ export default {
       '3 + 17 = 20 is too big, so 17 goes dark and R moves left.',
       '3 + 14 and then 4 + 14 are too small, so L steps right twice.',
       '6 + 14 = 20 is too big, so R moves to 11. Then 6 + 11 = 17 is too small, so L moves to 8.',
-      '8 + 11 = 19 matches the target. Both blocks turn slate blue: the answer is indices 4 and 5.'
+      '8 + 11 = 19 matches the target. Both blocks turn blue: the answer is indices 4 and 5.'
     ],
     try: [
       'Set Target sum to 100. No pair reaches it, so L and R meet and every block goes dark.',
@@ -108,7 +108,7 @@ export default {
       { c: 'gold', t: 'Gold raised block: the new character the right edge just read' },
       { c: 'gold', t: 'Gold glow on the floor: the current window, from left to right' },
       { c: 'red', t: 'Red block: the earlier copy of a repeated character' },
-      { c: 'slate', t: 'Slate blue bar and "best =" label: the longest window found so far' },
+      { c: 'slate', t: 'Blue bar and "best =" label: the longest window found so far' },
       { c: 'muted', t: 'Dark, flattened blocks: characters left behind the left edge' }
     ],
     walk: [
@@ -116,7 +116,7 @@ export default {
       'The next a already sits in the window at index 0. It flashes red and the left edge jumps to index 1.',
       'The next b and c do the same: each repeat pushes the left edge forward and the window stays at length 3.',
       'The two b characters at the end force two more jumps, shrinking the window to "cb" and then to just "b".',
-      'At the end the best window, "abc" with length 3, shows in slate blue. Each character was read only once.'
+      'At the end the best window, "abc" with length 3, shows in blue. Each character was read only once.'
     ],
     try: [
       'Type bbbbb in String. Every new b is a repeat, so the window never grows past 1.',
@@ -152,8 +152,8 @@ export default {
     ],
     read: [
       { c: 'gold', t: 'Gold raised block: a[mid], the middle item being checked' },
-      { c: 'slate', t: 'Slate blue block: the target, found' },
-      { c: 'slate', t: 'Faint slate blue patch on the floor: the range from lo to hi that could still hold the target' },
+      { c: 'slate', t: 'Blue block: the target, found' },
+      { c: 'slate', t: 'Faint blue patch on the floor: the range from lo to hi that could still hold the target' },
       { c: 'muted', t: 'Dark, flattened blocks: items that have been ruled out' },
       { c: 'red', t: 'Red lo, mid and hi labels: where each index points' }
     ],
@@ -161,7 +161,7 @@ export default {
       'The range covers all 10 items, from lo = 0 to hi = 9.',
       'Step 1: mid is index 4, value 16. 16 is less than 23, so indices 0 to 4 go dark and lo becomes 5.',
       'Step 2: mid is index 7, value 56. 56 is more than 23, so indices 7 to 9 go dark and hi becomes 6.',
-      'Step 3: mid is index 5, value 23. It matches, and the block turns slate blue.',
+      'Step 3: mid is index 5, value 23. It matches, and the block turns blue.',
       'Three checks were enough. A left-to-right scan could need up to 10.'
     ],
     try: [
@@ -199,16 +199,16 @@ export default {
     read: [
       { c: 'red', t: 'Red, slightly raised bars: items being compared' },
       { c: 'gold', t: 'Gold, raised bars: items being moved or swapped' },
-      { c: 'slate', t: 'Slate blue bars: items in their final place' },
+      { c: 'slate', t: 'Blue bars: items in their final place' },
       { c: 'ink', t: 'Glowing ink-coloured bar (white in dark mode): the pivot in quick sort' },
-      { c: 'muted', t: 'Dark bars: outside the range being worked on in merge or quick sort. A faint slate patch sits under the active range.' }
+      { c: 'muted', t: 'Dark bars: outside the range being worked on in merge or quick sort. A faint blue patch sits under the active range.' }
     ],
     walk: [
       'Quick sort starts on the whole array. The last bar, 64, becomes the pivot.',
       'Each bar is compared with 64 in turn. Smaller ones are swapped into a zone on the left, marked by the i label.',
-      'Only 82 is bigger, so 64 swaps into index 8 and turns slate blue: it is now in its final place.',
+      'Only 82 is bigger, so 64 swaps into index 8 and turns blue: it is now in its final place.',
       'The left part, indices 0 to 7, is partitioned the same way with 19 as its pivot, while bars outside that range go dark.',
-      'This repeats on smaller and smaller ranges until every bar is slate blue and the array is sorted.'
+      'This repeats on smaller and smaller ranges until every bar is blue and the array is sorted.'
     ],
     try: [
       'Type 1 2 3 4 5 6 7 8 and pick Bubble sort: one pass with no swaps and it stops early. Then pick Quick sort: every pivot is the largest item, its worst case.',
@@ -245,7 +245,7 @@ export default {
     ],
     read: [
       { c: 'gold', t: 'Gold raised block and gold curr label: the node whose arrow is being flipped' },
-      { c: 'slate', t: 'Slate blue block and prev label: the head of the part already reversed' },
+      { c: 'slate', t: 'Blue block and prev label: the head of the part already reversed' },
       { c: 'muted', t: 'Darker block with a red nxt label: the saved rest of the list' },
       { c: 'red', t: 'Red curved arrows: next pointers that now point backward' },
       { c: 'muted', t: 'Grey straight arrows: next pointers not flipped yet' }
@@ -340,7 +340,7 @@ export default {
       { c: 'gold', t: 'Gold row glow and gold bucket number: the bucket the current key hashes to' },
       { c: 'gold', t: 'Gold raised key: the key just inserted' },
       { c: 'red', t: 'Red raised key: a key being compared during a collision or a lookup' },
-      { c: 'slate', t: 'Slate blue key: the key the lookup found' },
+      { c: 'slate', t: 'Blue key: the key the lookup found' },
       { c: 'muted', t: 'Dark blocks on the left: bucket numbers. Arrows chain the keys that share a bucket.' }
     ],
     walk: [
@@ -386,8 +386,8 @@ export default {
     read: [
       { c: 'red', t: 'Red glowing ball: the node being compared with the value' },
       { c: 'gold', t: 'Gold ball: the node just inserted, or the node being visited right now' },
-      { c: 'slate', t: 'Slate blue balls: nodes already visited, or the value found' },
-      { c: 'muted', t: 'Darker balls: the path taken so far. Edges between highlighted nodes turn thick and slate blue.' },
+      { c: 'slate', t: 'Blue balls: nodes already visited, or the value found' },
+      { c: 'muted', t: 'Darker balls: the path taken so far. Edges between highlighted nodes turn thick and blue.' },
       { c: 'ink', t: 'The root sits at the back; each level down comes closer to you' }
     ],
     walk: [
@@ -395,7 +395,7 @@ export default {
       '30 goes left of 50 and 70 goes right. 20, 40, 60 and 80 fill the next level.',
       '35 goes left of 40, 45 goes right of 40, and 65 goes right of 60.',
       'The search for 45 starts at 50: 45 is smaller, so it goes left to 30.',
-      '45 is larger than 30, so it goes right to 40, then right again to 45, which turns slate blue after 4 comparisons.'
+      '45 is larger than 30, so it goes right to 40, then right again to 45, which turns blue after 4 comparisons.'
     ],
     try: [
       'Change Then run to In-order traversal. The Output line lists every value in sorted order.',
@@ -432,7 +432,7 @@ export default {
     read: [
       { c: 'red', t: 'Red glowing items: the ones being compared, a parent or a pair of children' },
       { c: 'gold', t: 'Gold glowing item: the value moving up or down' },
-      { c: 'slate', t: 'Slate blue: an item that has settled, or the minimum about to be popped. The Popped list is slate too.' },
+      { c: 'slate', t: 'Blue: an item that has settled, or the minimum about to be popped. The Popped list is blue too.' },
       { c: 'muted', t: 'The same values appear twice: as a tree at the back and as the array row in front, with index numbers' }
     ],
     walk: [
@@ -478,7 +478,7 @@ export default {
     read: [
       { c: 'gold', t: 'Gold raised ball: the node being visited right now' },
       { c: 'gold', t: 'Ball with a gold ring: discovered and waiting in the queue or stack' },
-      { c: 'slate', t: 'Slate blue balls: nodes already visited. Thick slate edges show how each node was first reached.' },
+      { c: 'slate', t: 'Blue balls: nodes already visited. Thick blue edges show how each node was first reached.' },
       { c: 'red', t: 'Red edge: the edge to a neighbour being checked' },
       { c: 'ink', t: 'Text above the stage: the queue or stack contents, and the visit order so far' }
     ],
@@ -491,7 +491,7 @@ export default {
     ],
     try: [
       'Switch Algorithm to Depth-first (stack). From A the order becomes A, B, D, C, E, G, F, I, H: it dives deep before backing up.',
-      'Set Start node to I. The search now spreads out from I, and the slate edges form a different tree.',
+      'Set Start node to I. The search now spreads out from I, and the blue edges form a different tree.',
       'In depth-first mode, watch for "already visited, skip it": a node can be pushed twice, and the extra copy is skipped when popped.'
     ],
     complexity: [
@@ -522,9 +522,9 @@ export default {
     ],
     read: [
       { c: 'gold', t: 'Gold raised ball: the node being settled now' },
-      { c: 'slate', t: 'Slate blue balls: settled nodes whose distance is final' },
+      { c: 'slate', t: 'Blue balls: settled nodes whose distance is final' },
       { c: 'red', t: 'Red edge and red weight: the edge being relaxed' },
-      { c: 'slate', t: 'Thick slate blue edges: the best known way into each node; at the end, only the shortest path' },
+      { c: 'slate', t: 'Thick blue edges: the best known way into each node; at the end, only the shortest path' },
       { c: 'ink', t: 'Number above each ball: its current distance, or ∞ if not reached yet' }
     ],
     walk: [
@@ -569,7 +569,7 @@ export default {
     read: [
       { c: 'gold', t: 'Gold glowing cell: the cell being filled now' },
       { c: 'red', t: 'Red glowing cells: the cells its value depends on' },
-      { c: 'slate', t: 'Slate blue cells: the path walked back from the final answer' },
+      { c: 'slate', t: 'Blue cells: the path walked back from the final answer' },
       { c: 'muted', t: 'Flat dark tiles: cells not filled yet. Taller blocks hold bigger values.' },
       { c: 'ink', t: 'Letters of String A run down the side; letters of String B run across the top' }
     ],
@@ -578,7 +578,7 @@ export default {
       'Cells fill row by row. When the row letter from A matches the column letter from B, the cell takes the diagonal value plus 1.',
       'When the letters differ, the cells above and to the left light up red and the new cell copies the larger one.',
       'The blocks grow taller toward the bottom-right corner, which ends at 4.',
-      'The walk back from the corner turns its path slate blue and spells out "BCBA", length 4.'
+      'The walk back from the corner turns its path blue and spells out "BCBA", length 4.'
     ],
     try: [
       'Set String A and String B to the same word, such as ABCD. Every diagonal cell is a match and the answer is the whole word.',
@@ -615,7 +615,7 @@ export default {
     ],
     read: [
       { c: 'gold', t: 'Gold square and raised gold queen: the square being tried' },
-      { c: 'slate', t: 'Slate blue queens: queens already placed' },
+      { c: 'slate', t: 'Blue queens: queens already placed' },
       { c: 'red', t: 'Red queen and red dashed line: the earlier queen that attacks the tried square' },
       { c: 'red', t: 'Red square: a queen just removed while backing up' },
       { c: 'muted', t: 'Dark queen on a gold square: the tried square is attacked, so it is skipped' }

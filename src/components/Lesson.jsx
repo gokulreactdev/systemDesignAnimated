@@ -1,11 +1,13 @@
 import { Component, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Simply, Quiz } from './Explain.jsx';
+import { Quiz, ReadMore, TryList } from './Explain.jsx';
+import PictureIt from './PictureIt.jsx';
+import { TOURS } from '../content/tours.js';
 import { extraFor } from '../content/index.js';
 import { codeFor } from '../content/code.js';
 import CodeTabs from './CodeTabs.jsx';
 import { Icon } from './icons.jsx';
-import { rise, spring, stagger } from './motionbits.jsx';
+import { spring } from './motionbits.jsx';
 import { App as Reg } from '../registry.js';
 import { progress, useDone } from '../store.js';
 import { TRACKS } from '../App.jsx';
@@ -32,7 +34,7 @@ class Guard extends Component {
   }
 }
 
-/* Sticky jump bar for the lesson's sections; the underline follows the section in view. */
+/* Jump links to the lesson's sections; the highlight follows the section in view. */
 function SecNav({ secs }) {
   const [cur, setCur] = useState(secs[0][0]);
   useEffect(() => {
@@ -40,7 +42,7 @@ function SecNav({ secs }) {
     const update = () => {
       raf = 0;
       let on = secs[0][0];
-      for (const [id] of secs) {
+      if (window.scrollY > 40) for (const [id] of secs) {
         const el = document.getElementById(id);
         if (el && el.getBoundingClientRect().top <= window.innerHeight * 0.35) on = id;
       }
@@ -55,7 +57,7 @@ function SecNav({ secs }) {
   return (
     <nav className="secnav" aria-label="Lesson sections">
       {secs.map(([id, label, icon]) => (
-        <a key={id} href={'#' + id} className={cur === id ? 'on' : ''} onClick={e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+        <a key={id} href={'#' + id} className={cur === id ? 'on' : ''} onClick={e => { e.preventDefault(); const el = document.getElementById(id); if (!el) return; if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: Reg.reduced ? 'auto' : 'smooth', block: 'start' }); }}>
           <Icon n={icon} />{label}
           {cur === id && <motion.span layoutId="secnav-u" className="secnav-u" transition={spring} />}
         </a>
@@ -73,50 +75,30 @@ export default function Lesson({ l }) {
   const on = done.has(l.id);
   const v = l.viz;
   const x = extraFor(l.id);
-  const [secs] = useState(() => [['watch', 'Watch it', 'play'], x && ['simply', 'In plain words', 'bulb'], ['deep', 'Deep dive', 'route'], l.code && ['code', 'Code', 'spark'], x && x.quiz && ['quiz', 'Quiz', 'quiz']].filter(Boolean));
+  const tries = v.kind === 'frames' || !TOURS[l.id]; // without a guided tour, the experiments come right after the pictures
+  const [secs] = useState(() => [['watch', 'Watch', 'play'], x && ['picture', 'Picture it', 'picture'], l.code && ['code', 'Code', 'code'], x && x.quiz && ['quiz', 'Quiz', 'quiz'], ['deep', 'Notes', 'book']].filter(Boolean));
   return (
     <article className={'lesson t-' + l.track}>
-      <motion.header className="lhead" variants={stagger(0.06)} initial="hidden" animate="show">
-        <div>
-          <motion.p variants={rise} className="meta"><span className="trackdot" />{track.name}, lesson {trackLs.indexOf(l) + 1} of {trackLs.length}</motion.p>
-          <motion.h1 variants={rise}>{l.title}</motion.h1>
-          <motion.p variants={rise} className="blurb">{l.blurb}</motion.p>
+      <header className="lhead">
+        <div className="lhead-t">
+          <p className="meta">{track.name} <b>{trackLs.indexOf(l) + 1}/{trackLs.length}</b></p>
+          <h1>{l.title}</h1>
         </div>
-        <motion.div variants={rise}>
-          <motion.button type="button" className={'btn ' + (on ? 'on' : 'ghost')} aria-pressed={on} onClick={() => progress.toggle(l.id)} whileTap={{ scale: 0.95 }}>
-            {on && <Icon n="check" />}{on ? 'Learned' : 'Mark as learned'}
-          </motion.button>
-        </motion.div>
-      </motion.header>
-      <SecNav secs={secs} />
-      <motion.section className="viz-host" id="watch" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.12 }}>
+        <SecNav secs={secs} />
+        <motion.button type="button" className={'btn ' + (on ? 'on' : 'ghost')} aria-pressed={on} onClick={() => progress.toggle(l.id)} whileTap={{ scale: 0.95 }}>
+          <Icon n="check" />{on ? 'Learned' : 'Mark as learned'}
+        </motion.button>
+      </header>
+      <section className="viz-host" id="watch" aria-label="Animation">
         <Guard>
           {v.kind === 'frames' ? <FramePlayer l={l} v={v} /> : v.kind === 'sim' ? <SimPlayer l={l} v={v} /> : <CustomViz v={v} />}
         </Guard>
-      </motion.section>
-      {x && <Simply id={l.id} x={x} />}
-      <div className="cols" id="deep">
-        <section className="prose" dangerouslySetInnerHTML={{ __html: l.body }} />
-        <aside className="facts">
-          {l.table && (
-            <section>
-              <h3>{l.table.title}</h3>
-              <div className="tblw"><table>
-                <thead><tr>{l.table.head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-                <tbody>{l.table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j && l.table.mono !== false ? 'mono' : ''}>{c}</td>)}</tr>)}</tbody>
-              </table></div>
-            </section>
-          )}
-          {l.practice && (
-            <section>
-              <h3>{l.practice.title || 'Practice'}</h3>
-              <ol className="practice">{l.practice.items.map((p, i) => <li key={i}>{p}</li>)}</ol>
-            </section>
-          )}
-        </aside>
-      </div>
+      </section>
+      {x && <PictureIt id={l.id} x={x} />}
+      {tries && x && x.try && x.try.length > 0 && <TryList id={l.id} items={x.try} />}
       {l.code && <CodeTabs key={'code-' + l.id} id={l.id} title={l.code.title} versions={codeFor(l)} />}
       {x && x.quiz && x.quiz.length > 0 && <Quiz key={l.id} id={l.id} quiz={x.quiz} />}
+      <ReadMore l={l} x={x} tries={!tries} />
       <nav className="pager" aria-label="Lesson navigation">
         {prev && <a href={'#' + prev.id}><span>Previous</span><b>{prev.title}</b></a>}
         {next && <a className="nx" href={'#' + next.id}><span>Next</span><b>{next.title}</b></a>}

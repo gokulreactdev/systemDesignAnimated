@@ -193,7 +193,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           stats() {
             return `<div class="kpis">${kpi('Network requests', nreq)}${kpi('Cache hits', hits, hits ? 'good' : '')}${kpi('Avg time to show', lat.length ? ms(avg(lat)) : '-')}${kpi('Rollbacks', rollbacks, rollbacks ? 'bad' : '')}${kpi('Requests saved by dedupe', dedup)}${kpi('Like shows after', likeLat == null ? '-' : ms(likeLat))}</div>
               <h3>Requests per 2 s</h3>${spark(hist, 3)}
-              <p class="note">Times are simulation time with the network slowed down. A cache hit renders in the same frame, so it counts as 0 ms; the short slate dot is drawn only so you can see it.</p>`;
+              <p class="note">Times are simulation time with the network slowed down. A cache hit renders in the same frame, so it counts as 0 ms; the short blue dot is drawn only so you can see it.</p>`;
           }
         };
       }

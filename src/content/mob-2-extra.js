@@ -11,9 +11,9 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests going out: registering and uploading the token. An outlined red ball is a rejection, such as 410 Unregistered.' },
-      { c: 'slate', t: 'Slate blue balls are replies: the new token, and the quick 200 that means the push service accepted a message.' },
+      { c: 'slate', t: 'Blue balls are replies: the new token, and the quick 200 that means the push service accepted a message.' },
       { c: 'gold', t: 'Gold balls are push messages. Gold cubes next to the push service are messages being held until the phone can take them.' },
-      { c: 'ink', t: 'The cards on the phone screen are what the user or the app saw: slate cards are visible alerts, plain cards are silent syncs, red cards were dropped.' }
+      { c: 'ink', t: 'The cards on the phone screen are what the user or the app saw: blue cards are visible alerts, plain cards are silent syncs, red cards were dropped.' }
     ],
     walk: [
       'The phone registers with the push service and receives a token.',
@@ -59,7 +59,7 @@ export default {
     ],
     read: [
       { c: 'muted', t: 'Grey squares are users on the oldest version, 4.1. Each square is one user out of 120.' },
-      { c: 'slate', t: 'Slate squares are on 4.2, the current version. Slate balls from the store are update downloads.' },
+      { c: 'slate', t: 'Blue squares are on 4.2, the current version. Blue balls from the store are update downloads.' },
       { c: 'gold', t: 'Gold squares run the new release, 4.3. Gold balls from Remote config carry a changed flag to an app.' },
       { c: 'red', t: 'Red, raised squares crashed in the last day. Outlined red balls are crash reports, and dashed squares are blocked by a forced update.' }
     ],
@@ -106,7 +106,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are page requests with the cursor. An outlined red ball is a request that got lost; a red Retry row appears at the end.' },
-      { c: 'slate', t: 'Slate blue balls are pages of posts coming back from the feed API.' },
+      { c: 'slate', t: 'Blue balls are pages of posts coming back from the feed API.' },
       { c: 'gold', t: 'Gold balls are image fetches from the CDN. A gold square on a row means its image is ready; a dark square means it is still blank.' },
       { c: 'muted', t: 'Faint flat rows are loaded data with no view. With virtualization off, every loaded row keeps a real view instead.' }
     ],

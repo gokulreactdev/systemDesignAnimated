@@ -4,6 +4,7 @@ import { Billboard, Line, RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import fontUrl from '@fontsource/inter/files/inter-latin-600-normal.woff?url';
 import { BRIGHT, EMPH, MOTION } from './palette.js';
+import { Device, shapeFor } from './devices.jsx';
 import { Halo, PacketFx, fxOf, hoverColor, themeOf, useBlendColors } from './fx.jsx';
 
 /*
@@ -129,6 +130,29 @@ function useHalo(it) {
 
 const textColor = (pal, it, fallback) => pal[it.tc] || it.tc || (BRIGHT.has(it.c) ? pal.on : fallback || pal.ink);
 
+/* Name plate of a simulation node. It always faces the reader and is never hidden by the objects in front of it. */
+function Plate({ it, w, h, d, pal }) {
+  const label = tx(it.label), sub = it.sub ? tx(it.sub) : '';
+  const fs = Math.min(0.27, (w * 1.75) / Math.max(4, label.length)), sfs = Math.min(0.2, (w * 2) / Math.max(4, sub.length));
+  const pw = Math.max(label.length * fs * 0.57, sub.length * sfs * 0.55) + 0.24, ph = sub ? 0.58 : 0.4;
+  const bg = useMemo(() => {
+    const s = new THREE.Shape(), x = pw / 2, y = ph / 2, r = 0.1;
+    s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y);
+    s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
+    return new THREE.ShapeGeometry(s, 5);
+  }, [pw, ph]);
+  useEffect(() => () => bg.dispose(), [bg]);
+  const fill = it.c === 'node' ? '#ffffff' : pal[it.c] || it.c, ink = it.down ? '#ffffff' : pal.on;
+  const t = { font: FONT, color: ink, anchorX: 'center', anchorY: 'middle', renderOrder: 12, 'material-depthTest': false };
+  return (
+    <Billboard position={[0, h * 0.2, d / 2 + 0.1]}>
+      <mesh geometry={bg} renderOrder={11}><meshBasicMaterial color={fill} depthTest={false} transparent toneMapped={false} /></mesh>
+      <Text {...t} position={[0, sub ? 0.11 : 0, 0.01]} fontSize={fs}>{label}</Text>
+      {sub && <Text {...t} position={[0, -0.145, 0.01]} fontSize={sfs}>{sub}</Text>}
+    </Billboard>
+  );
+}
+
 function Block({ it }) {
   const pal = useContext(PalCtx), reg = useContext(RegCtx), hov = useRef(false), pick = usePick(it, hov);
   const g = useRef(), m = useRef(), target = useRef(new THREE.Vector3());
@@ -142,19 +166,22 @@ function Block({ it }) {
   const [cLabel, cSub, cFace, cTop] = useBlendColors([tcol, pal[it.stc] || (BRIGHT.has(it.c) ? pal.on : pal.muted), pal[it.fcol] || tcol, pal[it.topc] || pal.ink]);
   const [w, h, d] = it.s;
   useLayoutEffect(() => { if (g.current) g.current.userData.foot = [w, d, Math.min(0.09, w / 5, h / 3, d / 5)]; }, [w, h, d]);
+  // A node in a simulation is a plinth with a name plate in front and the thing it stands for on top.
+  const shape = it.device ? (it.device === true ? shapeFor(String(it.label)) : it.device) : null;
   const fs = it.fs || Math.min(0.36, h * (it.sub ? 0.36 : 0.5), (w * 1.6) / Math.max(3, String(it.label ?? '').length));
   const tfs = it.fs || Math.min(0.34, d * (it.sub ? 0.3 : 0.45), (w * 1.7) / Math.max(3, String(it.label ?? '').length));
   const sfs = Math.min(tfs * 0.78, (w * 1.75) / Math.max(3, String(it.sub ?? '').length)); // keep a long subtitle on one line
   const mat = <meshStandardMaterial ref={m} roughness={0.42} metalness={0.06} emissiveIntensity={1} transparent={it.o != null} opacity={it.o ?? 1} depthWrite={it.o == null} />;
   return (
     <group ref={g}>
+      {shape && <group {...pick}><Device shape={shape} down={!!it.down} hot={!!it.hot} x={it.aside ? -w * 0.2 : 0} y={h} scale={Math.min(1.2, w * (it.aside ? 0.5 : 0.55))} /><Plate it={it} w={w} h={h} d={d} pal={pal} /></group>}
       {it.plain
         ? <mesh position={[0, h / 2, 0]} castShadow={!it.o} receiveShadow {...pick}><boxGeometry args={[w, h, d]} />{mat}</mesh>
         : <RoundedBox args={[w, h, d]} radius={Math.min(0.09, w / 5, h / 3, d / 5)} smoothness={3} position={[0, h / 2, 0]} castShadow={!it.o} receiveShadow {...pick}>{mat}</RoundedBox>}
-      {it.label != null && it.label !== '' && (
+      {!shape && it.label != null && it.label !== '' && (
         <Text font={FONT} rotation={it.onTop ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} position={it.onTop ? [0, h + 0.012, it.sub ? -d * 0.15 : 0] : [0, it.sub ? h * 0.62 : h / 2, d / 2 + 0.012]} fontSize={it.onTop ? tfs : fs} color={cLabel} anchorX="center" anchorY="middle" maxWidth={w * 0.96} textAlign="center">{tx(it.label)}</Text>
       )}
-      {it.sub && (
+      {!shape && it.sub && (
         <Text font={FONT} rotation={it.onTop ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} position={it.onTop ? [0, h + 0.012, d * 0.22] : [0, h * 0.27, d / 2 + 0.012]} fontSize={it.onTop ? sfs : fs * 0.78} color={cSub} anchorX="center" anchorY="middle" maxWidth={w * 0.96}>{tx(it.sub)}</Text>
       )}
       {it.face != null && (
@@ -162,7 +189,7 @@ function Block({ it }) {
       )}
       {it.top != null && (
         <Billboard position={[0, h + (it.topy || 0.3), 0]}>
-          <Text font={FONT} fontSize={it.ts || 0.3} color={cTop} outlineWidth={0.02} outlineColor={pal.bg} anchorX="center" anchorY="bottom">{tx(it.top)}</Text>
+          <Text font={FONT} fontSize={it.ts || 0.3} color={cTop} outlineWidth={0.05} outlineColor={pal.bg} anchorX="center" anchorY="bottom">{tx(it.top)}</Text>
         </Billboard>
       )}
       {(haloMounted || pick.onClick) && Math.max(w, d) >= 0.3 && <Halo pal={pal} w={w} d={d} round={Math.min(0.09, w / 5, d / 5)} on={haloOn} src={m} group={g} hov={hov} />}
@@ -337,7 +364,25 @@ function Tile({ it }) {
   );
 }
 
-const KIND = { block: Block, ball: Ball, piece: Piece, link: Link, poly: Poly, text: Label, tile: Tile };
+/* A gold frame around the foot of the item the guided tour is talking about. It glides from one item to the next. */
+function Marker({ it }) {
+  const pal = useContext(PalCtx), reg = useContext(RegCtx), g = useRef(), was = useRef(null);
+  useFrame(({ clock }, dt) => {
+    const o = g.current, at = reg.get(it.at);
+    o.visible = !!at;
+    if (!at) return;
+    const [w, d] = at.userData.foot || [1, 1], grow = MOTION.reduced ? 0.34 : 0.34 + Math.sin(clock.elapsedTime * 3.2) * 0.07;
+    const k = was.current && !MOTION.reduced ? damp(dt, 8) : 1;
+    was.current = it.at;
+    vP.set(at.position.x, 0.025, at.position.z);
+    o.position.lerp(vP, k);
+    vP.set(w + grow, 1, d + grow);
+    o.scale.lerp(vP, k);
+  });
+  return <mesh ref={g} visible={false}><boxGeometry args={[1, 0.05, 1]} /><meshBasicMaterial color={pal.gold} toneMapped={false} /></mesh>;
+}
+
+const KIND = { marker: Marker,  block: Block, ball: Ball, piece: Piece, link: Link, poly: Poly, text: Label, tile: Tile };
 
 export function Items({ items }) {
   return items.map(it => {
