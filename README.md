@@ -1,6 +1,6 @@
 # Moving Parts 3D
 
-**[Open the live demo](https://gokulreactdev.github.io/systemDesignAnimated/)** · free, no sign-up, works on phones
+**[Open the live demo](https://movingparts.netlify.app/)** · free, no sign-up, works on phones
 
 ![The home page: a web request travelling between 3D models of a browser, DNS, servers, a cache and a database on a green cutting mat](docs/home.jpg)
 

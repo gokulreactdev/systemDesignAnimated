@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Moving Parts 3D: an animated 3D study site for algorithms, backend, frontend and mobile system design.",
   "license": "MIT",
-  "homepage": "https://gokulreactdev.github.io/systemDesignAnimated/",
+  "homepage": "https://movingparts.netlify.app/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gokulreactdev/systemDesignAnimated.git"
