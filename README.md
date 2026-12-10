@@ -11,7 +11,13 @@ An animated study site for algorithms and system design. Every algorithm plays s
 | Frontend system design | Rendering (CSR, SSR, SSG, streaming), critical rendering path and Core Web Vitals, bundles and caching, client data caching, real-time updates, autocomplete case study |
 | Mobile app system design | App architecture, offline-first sync, flaky networks, push notifications, releases and rollouts, infinite feed case study |
 
-Each lesson has a 3D stage (with a flat 2D fallback), a plain-language explainer, a written deep dive, a reference table, practice questions, a code example and a four-question quiz. Progress is saved in the browser.
+Each lesson has a 3D stage (with a flat 2D fallback), a plain-language explainer, a written deep dive, a reference table, practice questions, and a four-question quiz. Most lessons also have a code example, with JavaScript shown first. Progress is saved in the browser.
+
+### Code languages
+
+- Algorithms and backend system design: JavaScript, Python and Java
+- Frontend system design: JavaScript
+- Mobile: JavaScript plus Kotlin or Swift; the push notification example, which runs on a server, has JavaScript, Python and Java
 
 ## Stack
 
@@ -48,6 +54,7 @@ src/
     web-*.js, mob-*.js  frontend and mobile simulations (loaded automatically)
     simkit.js           shared simulation toolkit: clock, packets, 2D boxes, 3D nodes
   content/*-extra.js    plain-language explainers and quizzes, keyed by lesson id
+  content/code/         code examples in other languages, named <lesson id>.<extension>
 scripts/check-sims.mjs  headless checker for all simulations
 ```
 
@@ -55,6 +62,7 @@ scripts/check-sims.mjs  headless checker for all simulations
 
 1. Add a lesson object with `App.add({ id, track, title, blurb, viz, body, table, practice, code })` in the matching file under `src/lessons/`. For a live simulation, use `kind: 'sim'` with a `mount(api)` that returns `tick`, `draw`, `stats`, `scene` and `packets`, and wrap it with `sim3d()` from `simkit.js`.
 2. Add its explainer and quiz to a `src/content/*-extra.js` file under the same id.
-3. Run `npm run check` and `npm run build`.
+3. For more code languages, add files such as `src/content/code/<lesson id>.js` or `.java` (`.py`, `.kt` and `.swift` also work). Each one becomes a tab.
+4. Run `npm run check` and `npm run build`.
 
 Packet colours follow one convention across simulations: red for a request going out, slate blue for a response coming back, gold for a third kind such as a pushed event, and red with an outline for a failure.

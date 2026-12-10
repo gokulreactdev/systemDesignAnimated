@@ -219,16 +219,16 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
     practice: { title: 'Questions to answer out loud', items: ['Three widgets on a dashboard need the current user. How do you make sure only one request is sent?', 'How would you choose the stale time for a product price versus a list of countries?', 'Walk through an optimistic "add to cart". What happens if the server says the item is out of stock?', 'A user edits a post on one screen. How do the list view and the detail view both end up showing the new title?'] },
     code: {
       title: 'A tiny query cache with de-duplication, stale-while-revalidate and optimistic writes', src: `
-type Entry = { data?: unknown; at: number; promise?: Promise<unknown>; subs: Set<() => void> };
-const cache = new Map<string, Entry>();
+// key -> { data, at (fetch time), promise (request in flight), subs (listeners) }
+const cache = new Map();
 
-function entryFor(key: string): Entry {
+function entryFor(key) {
   let e = cache.get(key);
   if (!e) { e = { at: 0, subs: new Set() }; cache.set(key, e); }
   return e;
 }
 
-function fetchOnce(key: string, fetcher: () => Promise<unknown>) {
+function fetchOnce(key, fetcher) {
   const e = entryFor(key);
   if (!e.promise) {                       // de-duplicate: one request per key
     e.promise = fetcher()
@@ -239,13 +239,13 @@ function fetchOnce(key: string, fetcher: () => Promise<unknown>) {
 }
 
 // Return cached data now; refresh in the background if it is stale.
-function read(key: string, fetcher: () => Promise<unknown>, staleMs = 0) {
+function read(key, fetcher, staleMs = 0) {
   const e = entryFor(key);
   if (Date.now() - e.at >= staleMs) fetchOnce(key, fetcher).catch(() => {});
   return e.data;                          // undefined only on the very first load
 }
 
-async function optimistic(key: string, update: (old: any) => any, write: () => Promise<unknown>) {
+async function optimistic(key, update, write) {
   const e = entryFor(key);
   const snapshot = e.data;
   e.data = update(snapshot);              // every subscriber sees it in this frame
@@ -512,10 +512,10 @@ stream.addEventListener('message', e => render(JSON.parse(e.data)));
 stream.addEventListener('error', () => showBanner('Reconnecting...'));
 
 // WebSocket: reconnect, backoff, jitter and resume are your job.
-function connect(url: string, onEvent: (e: { id: number }) => void) {
+function connect(url, onEvent) {
   let tries = 0;
   let lastId = 0;
-  let socket: WebSocket;
+  let socket;
 
   const open = () => {
     socket = new WebSocket(url);
@@ -536,7 +536,7 @@ function connect(url: string, onEvent: (e: { id: number }) => void) {
     };
   };
   open();
-  return { send: (data: unknown) => socket.send(JSON.stringify(data)) };
+  return { send: data => socket.send(JSON.stringify(data)) };
 }` }
   }));
 
@@ -696,11 +696,11 @@ function connect(url: string, onEvent: (e: { id: number }) => void) {
     practice: { title: 'Questions to answer out loud', items: ['Design the search suggestions box for an online store. Walk from keystroke to rendered list.', 'Why can debounce alone still show results for the wrong query? What else do you need?', 'How would a screen reader user know suggestions appeared, and how do they pick one with the keyboard?', 'Suggestions are slow for users far from your servers. What would you cache, where, and for how long?'] },
     code: {
       title: 'Debounced, cancellable, cached suggestions', src: `
-const cache = new Map<string, string[]>();
-let controller: AbortController | null = null;
-let timer: ReturnType<typeof setTimeout> | undefined;
+const cache = new Map();        // query -> suggestions
+let controller = null;          // the request in flight
+let timer;
 
-function onInput(query: string, render: (items: string[]) => void) {
+function onInput(query, render) {
   clearTimeout(timer);
   const q = query.trim().toLowerCase();
   if (q.length < 2) {                   // minimum length
@@ -711,7 +711,7 @@ function onInput(query: string, render: (items: string[]) => void) {
   timer = setTimeout(() => load(q, render), 250);   // debounce
 }
 
-async function load(q: string, render: (items: string[]) => void) {
+async function load(q, render) {
   const hit = cache.get(q);
   if (hit) { controller?.abort(); render(hit); return; }
 
@@ -719,11 +719,11 @@ async function load(q: string, render: (items: string[]) => void) {
   controller = new AbortController();
   try {
     const res = await fetch('/api/suggest?q=' + encodeURIComponent(q), { signal: controller.signal });
-    const items: string[] = await res.json();
+    const items = await res.json();
     cache.set(q, items);
     render(items);                      // only the latest request gets here
   } catch (err) {
-    if ((err as Error).name !== 'AbortError') throw err;
+    if (err.name !== 'AbortError') throw err;
   }
 }
 

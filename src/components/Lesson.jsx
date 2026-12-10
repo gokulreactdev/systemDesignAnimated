@@ -2,9 +2,11 @@ import { Component, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Simply, Quiz } from './Explain.jsx';
 import { extraFor } from '../content/index.js';
+import { codeFor } from '../content/code.js';
+import CodeTabs from './CodeTabs.jsx';
 import { Icon } from './icons.jsx';
 import { rise, spring, stagger } from './motionbits.jsx';
-import { App as Reg, hl } from '../registry.js';
+import { App as Reg } from '../registry.js';
 import { progress, useDone } from '../store.js';
 import { TRACKS } from '../App.jsx';
 import FramePlayer from './FramePlayer.jsx';
@@ -28,13 +30,6 @@ class Guard extends Component {
     if (this.state.err) return <p className="cap err">This animation failed to start: {String(this.state.err.message || this.state.err)}</p>;
     return this.props.children;
   }
-}
-
-function CopyBtn({ text }) {
-  const [t, setT] = useState('Copy');
-  return (
-    <button type="button" className="btn ghost" onClick={() => navigator.clipboard.writeText(text).then(() => { setT('Copied'); setTimeout(() => setT('Copy'), 1500); }, () => setT('Copy blocked'))}>{t}</button>
-  );
 }
 
 /* Sticky jump bar for the lesson's sections; the underline follows the section in view. */
@@ -120,12 +115,7 @@ export default function Lesson({ l }) {
           )}
         </aside>
       </div>
-      {l.code && (
-        <section className="codeblk" id="code">
-          <div className="codehead"><h2>{l.code.title || 'Code'}</h2><CopyBtn text={l.code.src.trim()} /></div>
-          <pre><code dangerouslySetInnerHTML={{ __html: hl(l.code.src.trim()) }} /></pre>
-        </section>
-      )}
+      {l.code && <CodeTabs key={'code-' + l.id} id={l.id} title={l.code.title} versions={codeFor(l)} />}
       {x && x.quiz && x.quiz.length > 0 && <Quiz key={l.id} id={l.id} quiz={x.quiz} />}
       <nav className="pager" aria-label="Lesson navigation">
         {prev && <a href={'#' + prev.id}><span>Previous</span><b>{prev.title}</b></a>}

@@ -202,7 +202,7 @@ import { App } from '../registry.js';
       <p>Extra memory is measured the same way. Recursion uses stack space: a recursive DFS on a path of n nodes needs O(n) stack.</p>
       <p class="key">Rule of thumb for interviews: about 10⁸ simple steps run in a second. With n = 10⁵, O(n²) is 10¹⁰ steps and will time out; O(n log n) is about 1.7 million and is instant.</p>`,
     table: { title: 'What input size each class can handle in about a second', head: ['Complexity', 'Max n'], rows: [['O(n!)', '≈ 10'], ['O(2ⁿ)', '≈ 25'], ['O(n³)', '≈ 500'], ['O(n²)', '≈ 10⁴'], ['O(n log n)', '≈ 10⁶'], ['O(n)', '≈ 10⁸'], ['O(log n), O(1)', 'any']] },
-    practice: { items: ['Find the complexity of two nested loops where the inner loop runs i times', 'Contains Duplicate: do it in O(n²), then O(n log n), then O(n)', 'Explain why appending to a Python list is O(1) amortized', 'Analyse the recursive Fibonacci function, then the memoized one'] },
+    practice: { items: ['Find the complexity of two nested loops where the inner loop runs i times', 'Contains Duplicate: do it in O(n²), then O(n log n), then O(n)', 'Explain why pushing onto a JavaScript array (or appending to a Python list) is O(1) amortized', 'Analyse the recursive Fibonacci function, then the memoized one'] },
     code: {
       title: 'One function per class', src: `
 def constant(a):            # O(1)
@@ -764,7 +764,7 @@ def reverse_recursive(head):
       <ul><li>Function calls: every call pushes a frame; returning pops it. Recursion is a stack you don't see.</li><li>Undo, browser back, matching brackets, evaluating expressions.</li><li><b>Monotonic stack:</b> keep items in increasing order to answer "next greater element" for every position in O(n).</li></ul>
       <h3>Where queues show up</h3>
       <ul><li>Breadth-first search processes nodes in the order they were found.</li><li>Task schedulers, print spoolers, and message queues between services (see the system design track).</li><li><b>Deque</b> (double-ended queue): add or remove at both ends. Powers the sliding window maximum.</li></ul>
-      <p class="key">In Python use a list as a stack (append, pop) but collections.deque as a queue: list.pop(0) shifts every item and costs O(n).</p>`,
+      <p class="key">In JavaScript an array is a fine stack (push, pop), but shift() can move every remaining item, which is O(n), so keep a head index for a queue. In Python use collections.deque, and in Java use ArrayDeque.</p>`,
     table: { title: 'Operations', head: ['Operation', 'Stack', 'Queue (deque)'], rows: [['Add', 'push O(1)', 'append O(1)'], ['Remove', 'pop top O(1)', 'popleft front O(1)'], ['Peek', 'top O(1)', 'front O(1)'], ['Search', 'O(n)', 'O(n)']] },
     practice: { items: ['Valid Parentheses', 'Min Stack', 'Evaluate Reverse Polish Notation', 'Daily Temperatures (monotonic stack)', 'Implement Queue using Stacks', 'Sliding Window Maximum (deque)'] },
     code: {
@@ -1116,11 +1116,11 @@ def level_order(root):
       <p>Sifting down from the last parent to the root (heapify) costs less than n pushes, because most nodes sit near the bottom and barely move.</p>
       <h3>Where they shine</h3>
       <ul><li><b>Top k:</b> keep a min-heap of size k while streaming; anything bigger than the root replaces it. O(n log k).</li><li><b>Merging k sorted lists:</b> the heap holds the current head of each list.</li><li><b>Dijkstra and A*:</b> pull the closest unvisited node next.</li><li><b>Schedulers:</b> run the task with the earliest deadline.</li></ul>
-      <p class="key">Python's heapq is a min-heap on a plain list. For a max-heap, push negated values.</p>`,
+      <p class="key">JavaScript has no built-in heap, so you write a small one (see the code below). Python has heapq, a min-heap on a plain list, and Java has PriorityQueue. For a max-heap, reverse the comparison or push negated values.</p>`,
     table: { title: 'Cost', head: ['Operation', 'Time'], rows: [['Peek min', 'O(1)'], ['Push', 'O(log n)'], ['Pop min', 'O(log n)'], ['Build from n items', 'O(n)'], ['Heap sort', 'O(n log n)'], ['Search arbitrary value', 'O(n)']] },
     practice: { items: ['Kth Largest Element in a Stream', 'Last Stone Weight', 'K Closest Points to Origin', 'Top K Frequent Elements', 'Merge k Sorted Lists', 'Find Median from Data Stream (two heaps)', 'Task Scheduler'] },
     code: {
-      title: 'heapq in practice', src: `
+      title: 'Top k and k-way merge with a heap', src: `
 import heapq
 
 def k_largest(nums, k):
@@ -1333,7 +1333,7 @@ print(dfs('A'))   # ['A', 'B', 'D', 'C', 'E', 'G', 'F', 'I', 'H']` }
     table: { title: 'Cost', head: ['Implementation', 'Time'], rows: [['Binary heap', 'O((V + E) log V)'], ['Array scan, dense graphs', 'O(V²)'], ['Fibonacci heap', 'O(E + V log V)'], ['Space', 'O(V + E)']] },
     practice: { items: ['Network Delay Time', 'Path With Minimum Effort', 'Cheapest Flights Within K Stops', 'Swim in Rising Water', 'Path with Maximum Probability', 'Minimum Cost to Make at Least One Valid Path'] },
     code: {
-      title: 'Dijkstra with heapq', src: `
+      title: 'Dijkstra with a priority queue', src: `
 import heapq
 
 def dijkstra(graph, start):

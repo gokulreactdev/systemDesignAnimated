@@ -240,10 +240,10 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
     table: { title: 'APNs and FCM side by side', head: ['', 'APNs (iOS)', 'FCM (Android)'], rows: [['Address', 'device token', 'registration token'], ['Max payload', '4 KB (5 KB for VoIP)', '4 KB'], ['Urgent', 'apns-priority 10', 'priority high'], ['Battery friendly', 'apns-priority 5 (required for background)', 'priority normal (default)'], ['Silent / data', 'content-available: 1, push type background', 'data-only message'], ['Replace an older one', 'apns-collapse-id (up to 64 bytes)', 'collapse_key (4 keys stored per device)'], ['Expiry', 'apns-expiration (a timestamp)', 'ttl, up to 28 days'], ['Dead token', '410 Unregistered', '404 UNREGISTERED']] },
     practice: { title: 'Questions to answer out loud', items: ['Design the notification system for a chat app with 50 million users. How do you fan a message out to a group of 1,000 members, each with several devices?', 'A user says they never got the "order shipped" push. Walk through every place it could have been lost and what you would log to find out.', 'When would you send a silent push instead of a visible one, and why can a feature not depend on it arriving?', 'How do you keep device tokens accurate when users reinstall, switch phones or log out?'] },
     code: {
-      title: 'Sending one push to both platforms (TypeScript, Firebase Admin SDK)', src: `
+      title: 'Sending one push to both platforms (Firebase Admin SDK)', lang: 'js', src: `
 import { getMessaging } from "firebase-admin/messaging";
 
-async function sendScore(userId: string, text: string) {
+async function sendScore(userId, text) {
   const tokens = await db.tokensFor(userId);      // one row per device
   for (const t of tokens) {
     try {
@@ -256,7 +256,7 @@ async function sendScore(userId: string, text: string) {
           headers: { "apns-collapse-id": "score", "apns-priority": "10" },
         },
       });
-    } catch (e: any) {
+    } catch (e) {
       // App removed or token rotated: stop sending to this device
       if (e.code === "messaging/registration-token-not-registered") {
         await db.deleteToken(t.value);
@@ -490,7 +490,7 @@ async function sendScore(userId: string, text: string) {
     table: { title: 'Tools for controlling a release', head: ['Tool', 'How fast it acts', 'Who it reaches', 'Can you undo it?'], mono: false, rows: [['Phased or staged rollout', 'days', 'only users who update', 'no: pause or halt only'], ['Remote feature flag', 'minutes to hours', 'apps that fetch config', 'yes: flip it back'], ['Minimum supported version', 'next app launch', 'every user below it', 'yes, but users must update'], ['Hotfix build', 'review plus rollout: a day or more', 'users who update', 'no'], ['Server-side change', 'minutes', 'everyone', 'yes']] },
     practice: { title: 'Questions to answer out loud', items: ['A new version is crashing for 2% of users on day two of a phased release. What do you do in the next hour, and in the next day?', 'Design a feature flag system for a mobile app with 10 million users. Where is config cached, how often is it fetched, and what happens offline?', 'You want to remove an old API endpoint. How do you find out which app versions still call it, and how do you move those users off?', 'What is the difference between a staged rollout and a flag-based rollout, and when would you use each?'] },
     code: {
-      title: 'Remote config with a kill switch and a minimum version (Swift)', src: `
+      title: 'Remote config with a kill switch and a minimum version', lang: 'swift', src: `
 struct AppConfig: Codable {
     var minSupportedVersion: String
     var newCheckoutEnabled: Bool
@@ -722,7 +722,7 @@ func apply(_ config: AppConfig) {
     table: { title: 'Pagination styles compared', head: ['Style', 'Request', 'Stable when posts are added', 'Deep pages', 'Jump to page N'], rows: [['Offset', '?offset=40&limit=20', 'no: repeats or gaps', 'slow: skipped rows are scanned', 'yes'], ['Page number', '?page=3', 'no', 'slow', 'yes'], ['Cursor (keyset)', '?after=<cursor>&limit=20', 'yes', 'fast: index seek', 'no']] },
     practice: { title: 'Questions to answer out loud', items: ['Design the home feed of a photo-sharing app for mobile and web. What does the API return, and what does the client cache?', 'Why does offset pagination show duplicate posts on a busy feed, and how does a cursor fix it?', 'Users on slow networks see blank image squares while scrolling. Name three changes that would help.', 'How do you show new posts that arrive while the user is halfway down the feed without losing their place?'] },
     code: {
-      title: 'Cursor paging into a lazy list (Kotlin, Paging 3 and Compose)', src: `
+      title: 'Cursor paging into a lazy list', lang: 'kotlin', src: `
 class FeedSource(private val api: FeedApi) : PagingSource<String, Post>() {
     override suspend fun load(params: LoadParams<String>): LoadResult<String, Post> =
         try {

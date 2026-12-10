@@ -28,7 +28,7 @@
 .t-sd .trackdot{background:var(--slate);box-shadow:0 0 0 4px color-mix(in srgb,var(--slate) 22%,transparent)}
 .lhead .btn svg{flex:none;width:18px;height:18px;fill:currentColor}
 .secnav{position:sticky;top:60px;z-index:30;display:flex;gap:4px;overflow-x:auto;margin:0 0 18px;padding:6px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);scrollbar-width:none}
-.secnav a{position:relative;display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap}
+.secnav a{position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap}
 .secnav a:hover{color:var(--ink);background:var(--panel2)}
 .secnav a.on{color:var(--ink)}
 .secnav svg{flex:none;width:15px;height:15px;fill:currentColor}
@@ -183,11 +183,14 @@
 .pager a{transition:transform .2s ease,box-shadow .2s ease}
 .pager a:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
 .codeblk pre{box-shadow:var(--shadow)}
+/* show === and => as typed, not joined into one symbol */
+pre,code{font-variant-ligatures:none}
 
 @media (max-width:1120px){.simply-grid{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){
 .simply,.quiz{padding:18px;border-radius:14px}
-.prog-tr{display:none}
+.prog{display:none}
+.search{min-width:0}
 .secnav{top:60px;border-radius:10px}
 .coach{white-space:normal;width:200px}
 .stat b{font-size:30px}
@@ -210,3 +213,11 @@
 .t-mob .eyebrow{color:var(--c3)}
 .t-web .walk-dot{border-color:var(--c4)}
 .t-mob .walk-dot{border-color:var(--c3)}
+
+/* Code language tabs */
+.langtabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px;padding:4px;width:max-content;max-width:100%;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.langtabs button{position:relative;isolation:isolate;min-height:34px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:600 13px Inter,sans-serif;cursor:pointer;transition:color .2s}
+.langtabs button:hover{color:var(--ink)}
+.langtabs button[aria-selected=true]{color:var(--bg)}
+.langtabs button:focus-visible{outline:2px solid var(--c4);outline-offset:2px}
+.lang-pill{position:absolute;inset:0;border-radius:7px;background:var(--ink);z-index:-1}

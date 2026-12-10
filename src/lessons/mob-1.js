@@ -236,7 +236,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
       'Why should the repository write network results into the database instead of handing them straight to the UI?',
       'How would you unit test a ViewModel without a device, a database or a network?'] },
     code: {
-      title: 'Kotlin: ViewModel with saved state and an offline-first repository', src: `
+      title: 'Saved screen state and an offline-first repository', lang: 'kotlin', src: `
 class SearchViewModel(
     private val repo: ItemRepository,
     private val saved: SavedStateHandle
@@ -468,7 +468,7 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
       'Why are phone timestamps risky for last write wins, and what can you use instead?',
       'How do you sync deletes so an item deleted on one device does not come back from another?'] },
     code: {
-      title: 'Swift: an outbox and a sync loop', src: `
+      title: 'An outbox and a sync loop', lang: 'swift', src: `
 struct Change: Codable {
     let id: UUID              // lets the server skip a change it already applied
     let itemID: String
@@ -758,7 +758,7 @@ actor SyncEngine {
       'Your app drains 8% of the battery per hour in the background. How would you find out whether networking is the cause, and what would you change?',
       'Design the image loading pipeline for an infinite photo feed. Where are the caches, how big are they, and what happens when a cell scrolls off screen?'] },
     code: {
-      title: 'Kotlin: retry with backoff, jitter and an idempotency key', src: `
+      title: 'Retry with backoff, jitter and an idempotency key', lang: 'kotlin', src: `
 suspend fun <T> withRetry(
     maxAttempts: Int = 5,
     baseMs: Long = 500,

@@ -315,7 +315,7 @@ export default {
       ['Search for a value', 'O(n)']
     ],
     pitfalls: [
-      'Using a Python list as a queue. list.pop(0) shifts every other item, which is O(n). Use collections.deque and popleft.',
+      'Using a plain array as a queue. shift() in JavaScript and list.pop(0) in Python can move every other item, which is O(n). Keep a head index in JavaScript, or use deque in Python and ArrayDeque in Java.',
       'Popping from an empty stack or queue. Check that it is not empty first.',
       'Mixing up the ends. Decide where items join and where they leave before you write code.'
     ],
@@ -323,7 +323,7 @@ export default {
       { q: 'You push 1, 2, 3 onto a stack, then pop once. What comes out?', options: ['1', '2', '3', 'Nothing'], a: 2, why: '3 was added last, so it sits on top and leaves first.' },
       { q: 'You add 1, 2, 3 to a queue, then remove one item. What comes out?', options: ['1', '2', '3', 'Nothing'], a: 0, why: '1 arrived first, so it is at the front and leaves first.' },
       { q: 'Which of these uses a queue?', options: ['Undo in a text editor', 'Breadth-first search', 'Matching brackets', 'Tracking function calls'], a: 1, why: 'BFS visits nodes in the order it found them, which is first in, first out.' },
-      { q: 'Why is list.pop(0) a poor way to dequeue in Python?', options: ['It removes the last item instead', 'It only works on numbers', 'It sorts the list first', 'It is O(n): every other item shifts left'], a: 3, why: 'Removing the front of a list moves all remaining items down one slot.' }
+      { q: 'Why is removing from the front of a plain array (shift() in JavaScript, list.pop(0) in Python) a poor way to dequeue?', options: ['It removes the last item instead', 'It only works on numbers', 'It sorts the list first', 'It is O(n): every other item shifts left'], a: 3, why: 'Removing the front of a list moves all remaining items down one slot.' }
     ]
   },
 
@@ -456,7 +456,7 @@ export default {
     pitfalls: [
       'Expecting the array to be sorted. Only the root is guaranteed to be the smallest; the rest is only partly ordered.',
       'Searching a heap for a value. Finding an arbitrary item is O(n); a heap is only fast at the minimum.',
-      'Needing a max-heap in Python. heapq is a min-heap only, so push negated values and negate them again when you pop.'
+      'Needing a max-heap when the library gives you a min-heap. Reverse the comparison (easy in JavaScript and Java), or push negated values and negate them again when you pop (the usual trick with Python heapq).'
     ],
     quiz: [
       { q: 'In a min-heap, where is the smallest value?', options: ['At the last index', 'At the root, index 0', 'In the middle', 'It could be anywhere'], a: 1, why: 'Every parent is no larger than its children, so the root is no larger than anything.' },
