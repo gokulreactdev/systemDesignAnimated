@@ -10,7 +10,7 @@
 --panel:light-dark(#dce9e3,#1c332b);
 --panel2:light-dark(#eef5f1,#12231d);
 --line:light-dark(#c6d8cf,#294239);
---bench:light-dark(#d7e6df,#0b1713);
+--bench:light-dark(#e6e0d2,#0b1713);
 --red:light-dark(#d5382a,#ff6b5c);
 --slate:light-dark(#1a6dcc,#62b0ff);
 --gold:light-dark(#eab308,#ffcb2e);
@@ -38,7 +38,7 @@
 :root[data-theme=dark]{color-scheme:dark}
 /* Anything drawn flat on the mat uses the same part colours as the 3D stage, in both themes. */
 .mat{--bg:light-dark(#0b6a52,#0c4a3b);--ink:#ffffff;--muted:#c3e4d7;--panel:#2b9277;--panel2:light-dark(#0c5a47,#093a2e);--line:#7dbfa8;--node:light-dark(#0c5443,#07332a);--dim:light-dark(#0b4d3d,#07332a);--on:#0f211c;
---red:#ff6a59;--slate:#5fb0ff;--gold:#ffcb2e;--goldink:#ffcb2e;--bar:#a9d8c5;--c3:#b7a0ff;--c4:#3fdccb;--c5:#ffa468;
+--red:#ff6a59;--slate:#5fb0ff;--gold:#ffcb2e;--goldink:#ffcb2e;--bar:#e5d6b6;--c3:#b7a0ff;--c4:#3fdccb;--c5:#ffa468;
 background-color:var(--bg);color:var(--ink)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:76px}

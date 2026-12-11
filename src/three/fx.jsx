@@ -123,6 +123,42 @@ export function Halo({ pal, w, d, round, on, src, group, hov }) {
   });
   return <mesh ref={mesh} geometry={PLANE} material={mat} scale={[w + pad * 2, 1, d + pad * 2]} renderOrder={-2} raycast={noRay} visible={false} />;
 }
+/* ---------- contact shadow: the soft dark patch right under a piece ---------- */
+
+/*
+  Real objects on a table sit in a little pool of shade where light cannot reach. Every piece
+  gets one, shaped like its footprint. It stays on the surface the piece rests on when the piece
+  hops, and grows wider and fainter the higher the piece goes, so a hop reads as height.
+*/
+let aoTex = null;
+function contactTexture() {
+  if (aoTex) return aoTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.55)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  aoTex = new THREE.CanvasTexture(c);
+  return aoTex;
+}
+export function ContactShadow({ w, d, group, base = 0, bottom = 0, strength = 0.5 }) {
+  const mesh = useRef();
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, depthWrite: false, color: '#000000', opacity: strength, polygonOffset: true, polygonOffsetFactor: -1 }), [strength]);
+  useEffect(() => () => mat.dispose(), [mat]);
+  useFrame(() => {
+    const m = mesh.current, g = group.current;
+    if (!m || !g) return;
+    const s = Math.max(0.05, g.scale.y), lift = Math.max(0, g.position.y + bottom * s - base);
+    const k = Math.max(0, 1 - lift / 1.4);
+    m.visible = k > 0.02 && g.scale.x > 0.05;
+    m.position.y = (base + 0.006 - g.position.y) / s;
+    const grow = 1 + lift * 0.45;
+    m.scale.set((w * 1.45 * grow) / g.scale.x, 1, (d * 1.45 * grow) / g.scale.z);
+    mat.opacity = strength * k * k;
+  });
+  return <mesh ref={mesh} geometry={PLANE} material={mat} renderOrder={-3} raycast={noRay} />;
+}
+
 /* ---------- studio lighting for reflections (local light panels only, no files) ---------- */
 
 export const StudioEnv = memo(function StudioEnv({ dark }) {

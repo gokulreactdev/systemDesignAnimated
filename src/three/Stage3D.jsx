@@ -5,6 +5,7 @@ import { OrbitControls } from '@react-three/drei';
 import { Items, PacketLayer, PalCtx, PickCtx, RegCtx } from './items.jsx';
 import { MOTION, PALETTES, reducedMotion, useTheme } from './palette.js';
 import { StudioEnv } from './fx.jsx';
+import { MiniatureLens } from './lens.jsx';
 import { drawMat } from './devices.jsx';
 
 const FOV = 15, ELEV = 0.72; // a long lens looking down about 41°, close to an isometric drawing
@@ -183,7 +184,7 @@ const coarse = () => window.matchMedia && matchMedia('(pointer: coarse)').matche
   x in [-W/2, W/2] and z in [-D/2, D/2] (z grows toward the viewer).
   `live` re-runs build about 15 times a second (simulations); `packets(W, D)` is read every frame.
 */
-export default function Stage3D({ build, packets, live, onPick, sway, height = 380, label, wide = true, fitMode = 'items', depth = 9, az = 0.2 }) {
+export default function Stage3D({ build, packets, live, onPick, sway, height = 380, label, wide = true, fitMode = 'items', depth = 9, az = 0.2, lens = true }) {
   const theme = useTheme();
   const pal = PALETTES[theme];
   const wrap = useRef();
@@ -243,9 +244,10 @@ export default function Stage3D({ build, packets, live, onPick, sway, height = 3
                 <PickCtx.Provider value={onPick || null}>
                   <color attach="background" args={[pal.bench]} />
                   <CameraRig fit={fit} az={az} sway={sway && !reducedMotion()} controls={controls} resetKey={resetKey} seen={seen} />
-                  <ambientLight intensity={1.15} />
-                  <hemisphereLight args={['#ffffff', '#9fd0bd', 0.8]} />
-                  <directionalLight position={[-6, 14, 7]} intensity={1.75} castShadow
+                  <ambientLight intensity={1.05} />
+                  <hemisphereLight args={['#fff8ee', '#9fd0bd', 0.75]} />
+                  {/* A warm sun low on the left, so every model throws a longer, softer shadow across the mat. */}
+                  <directionalLight position={[-11, 10, 5]} intensity={1.9} color="#fff1dc" castShadow
                     shadow-mapSize={[2048, 2048]} shadow-intensity={0.55} shadow-bias={-0.0004} shadow-normalBias={0.02} shadow-radius={5}
                     shadow-camera-left={-15} shadow-camera-right={15} shadow-camera-top={13} shadow-camera-bottom={-13} shadow-camera-far={44} />
                   <StudioEnv dark={theme === 'dark'} />
@@ -254,6 +256,7 @@ export default function Stage3D({ build, packets, live, onPick, sway, height = 3
                     <Items items={out.items} />
                     {getPackets && <PacketLayer get={getPackets} />}
                   </Suspense>
+                  {lens && <MiniatureLens fit={fit} {...(theme === 'dark' ? { vignette: 0.12, contrast: 1.02, sat: 1.14 } : {})} />}
                   {canRotate && (
                     <OrbitControls ref={controls} makeDefault enableZoom={false} enablePan={false} enableDamping dampingFactor={0.12}
                       minPolarAngle={0.25} maxPolarAngle={1.2} minAzimuthAngle={az - 0.95} maxAzimuthAngle={az + 0.95} rotateSpeed={0.55}
