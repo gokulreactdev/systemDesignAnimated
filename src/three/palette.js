@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react';
 /* Everything stands on a green cutting mat in both themes; only the bench around it and the depth of the green change. */
 const PARTS = {
   ink: '#ffffff', muted: '#b9dccd', on: '#0f211c', line: '#8fcab4', print: '#bfe8d6',
-  node: '#f4f8f6', nodeHi: '#ffffff', def: '#a9d8c5', win: '#2b9277', glass: '#d5fff0',
+  node: '#f6f3ec', nodeHi: '#ffffff', def: '#e5d6b6', win: '#2b9277', glass: '#d5fff0',
   cmp: '#ff5341', act: '#ffcb2e', done: '#4aa3ff', piv: '#ffffff',
   red: '#ff5341', slate: '#4aa3ff', gold: '#ffcb2e', c3: '#a98bff', c4: '#2fd0bd', c5: '#ff9a52', hover: '#fff3c4'
 };
 export const PALETTES = {
-  light: { ...PARTS, bench: '#d7e6df', mat: '#0b6a52', matEdge: '#0c5443', bg: '#0f5f4c', grid: '#1f7d66', gridStrong: '#3f9a82', dim: '#0b4d3d', panel: '#0c4d3d' },
+  light: { ...PARTS, bench: '#e6e0d2', mat: '#0b6a52', matEdge: '#0c5443', bg: '#0f5f4c', grid: '#1f7d66', gridStrong: '#3f9a82', dim: '#0b4d3d', panel: '#0c4d3d' },
   dark: { ...PARTS, bench: '#0b1713', mat: '#0c4a3b', matEdge: '#07332a', bg: '#083b2f', grid: '#1a6150', gridStrong: '#2e7c69', dim: '#0a3a2f', panel: '#072f26' }
 };
 

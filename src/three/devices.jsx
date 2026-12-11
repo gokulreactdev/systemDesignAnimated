@@ -1,7 +1,8 @@
-import { memo, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
+import { Billboard, Line, RoundedBox, Text } from '@react-three/drei';
 import * as THREE from 'three';
+import fontUrl from '@fontsource/inter/files/inter-latin-600-normal.woff?url';
 import { MOTION } from './palette.js';
 
 /*
@@ -246,15 +247,143 @@ const LIVE = {
 };
 const DEAD = Object.fromEntries(Object.keys(LIVE).map(k => [k, ['slot', 'dark', 'screen'].includes(k) ? '#15332c' : '#3b5e55']));
 
-/* `down` greys the object out, stops it and tips it over; `hot` makes it shake. */
-export const Device = memo(function Device({ shape, down, hot, x = 0, y, scale = 1 }) {
-  const g = useRef();
+/*
+  Take it apart: an open model comes apart in layers, every part lifted in proportion to its
+  height, so the layers that stand for different jobs (rack units, disk platters, a screen and
+  its base) separate with air between them, the way an exploded drawing shows a machine.
+  Parts that animate themselves keep animating: a part whose position changed since the last
+  frame has been moved by its own animation, so the lift goes on top of that.
+*/
+const SPREAD = 0.95;
+const upV = new THREE.Vector3(), mInv = new THREE.Matrix4(), mRel = new THREE.Matrix4(), m3 = new THREE.Matrix3(), vT = new THREE.Vector3();
+function collectParts(root) {
+  root.updateMatrixWorld(true);
+  mInv.copy(root.matrixWorld).invert();
+  const parts = [];
+  root.traverse(o => {
+    if (!o.isMesh || !o.parent) return;
+    mRel.multiplyMatrices(mInv, o.matrixWorld);
+    const h = vT.setFromMatrixPosition(mRel).y;
+    // "Up" in the coordinates of the part's own parent, which may be turned or tilted.
+    mRel.multiplyMatrices(mInv, o.parent.matrixWorld);
+    const dir = upV.set(0, 1, 0).applyMatrix3(m3.setFromMatrix4(mRel).invert()).clone();
+    parts.push({ o, h, dir, last: o.position.clone(), off: new THREE.Vector3() });
+  });
+  return parts;
+}
+const ease = t => t * t * (3 - 2 * t);
+
+/*
+  The explode amount lives in `st.k` (0 together, 1 apart). On first appearance a model starts
+  apart and assembles itself, left to right across the floor, the way a scene is built up in a
+  film; with reduced motion it simply appears whole.
+*/
+function useExplode(inner, want, shape) {
+  const st = useRef(null);
+  if (!st.current) st.current = { parts: null, k: MOTION.reduced ? 0 : 1, hold: null, shape };
+  useFrame((_, dt) => {
+    const s = st.current, root = inner.current;
+    if (!root) return;
+    if (s.shape !== shape) { s.parts = null; s.k = 0; s.hold = 0; s.shape = shape; }
+    if (s.hold == null) { // first frame: wait our turn, by where we stand on the floor
+      root.getWorldPosition(vT);
+      s.hold = 0.25 + Math.min(1, Math.max(0, (vT.x + 8) / 16)) * 0.7;
+    }
+    s.hold = Math.max(0, s.hold - Math.min(dt, 0.1));
+    s.want = want();
+    const goal = s.want || s.hold > 0 ? 1 : 0;
+    if (!s.parts) { if (goal === 0 && s.k === 0) return; s.parts = collectParts(root); s.fresh = true; }
+    if (s.k === goal && !s.fresh) return;
+    s.fresh = false;
+    if (s.hold > 0) s.k = 1;
+    else s.k += (goal - s.k) * (MOTION.reduced ? 1 : 1 - Math.exp(-dt * (goal ? 8 : 6)));
+    if (Math.abs(goal - s.k) < 1e-3) s.k = goal;
+    const e = ease(s.k) * SPREAD;
+    for (const p of s.parts) {
+      const pos = p.o.position;
+      if (pos.equals(p.last)) pos.sub(p.off); // still where the lift left it: take the old lift off
+      p.off.copy(p.dir).multiplyScalar(p.h * e);
+      pos.add(p.off);
+      p.last.copy(pos);
+    }
+  });
+  return st;
+}
+
+/*
+  What the layers of each model stand for, bottom to top, at the height of the part (model units).
+  When the model is taken apart, each layer gets a callout: a leader line drawn out from the part
+  and its name, one after another, like the labels of an exploded drawing.
+*/
+const LAYERS = {
+  server: [[0.125, 'Disk'], [0.385, 'CPU and memory'], [0.645, 'Network card']],
+  drum: [[0.125, 'Table rows'], [0.385, 'Index'], [0.645, 'Write-ahead log']],
+  router: [[0.09, 'Takes requests in'], [0.32, 'Health checks'], [0.5, 'Picks the next server']],
+  chip: [[0.13, 'Memory (RAM)'], [0.5, 'Hot entry']],
+  lock: [[0.26, 'Checks the token'], [0.5, 'Lets the request in']],
+  parcel: [[0.23, 'Stock'], [0.6, 'Next order']],
+  globe: [[0.04, 'Edge server'], [0.48, 'Copies around the world']],
+  beacon: [[0.1, 'Collects reports'], [0.36, 'Raises the alarm']],
+  flag: [[0.045, 'Config store'], [0.7, 'Feature switch']],
+  laptop: [[0.05, 'Input'], [0.42, 'Rendered page']],
+  gear: [[0.3, 'Takes a job'], [0.41, 'Does the work']]
+};
+const CALL_X = 0.5, CALL_LEN = 0.34;
+function Callouts({ shape, st }) {
+  const layers = LAYERS[shape], refs = useRef([]);
+  useFrame((_, dt) => {
+    const s = st.current;
+    if (!s) return;
+    const e = ease(s.k) * SPREAD, open = s.want && s.k > 0.5; // only when asked to open, not while assembling
+    refs.current.forEach((g, i) => {
+      if (!g) return;
+      const d = g.userData;
+      // Each callout draws out a beat after the one below it, and they all fold away together.
+      d.t = open ? Math.min(1, (d.t || 0) + dt / 0.28) : Math.max(0, (d.t || 0) - dt / 0.15);
+      const lag = open ? Math.max(0, Math.min(1, d.t * (layers.length + 1) - i)) : d.t;
+      const v = MOTION.reduced ? (open ? 1 : 0) : 1 - Math.pow(1 - lag, 3);
+      g.visible = v > 0.01;
+      g.scale.setScalar(Math.max(0.001, v));
+      g.position.y = layers[i][0] * (1 + e);
+    });
+  });
+  if (!layers) return null;
+  const t = { font: fontUrl, fontSize: 0.22, anchorX: 'left', anchorY: 'middle', color: '#ffffff', outlineWidth: 0.03, outlineColor: '#0f211c', renderOrder: 14, 'material-depthTest': false };
+  return layers.map(([, name], i) => (
+    <group key={name} ref={g => { refs.current[i] = g; }} position={[CALL_X, 0, 0]} visible={false}>
+      <Line points={[[-0.12, 0, 0], [CALL_LEN, 0, 0]]} color="#ffffff" lineWidth={1.5} transparent opacity={0.85} depthTest={false} renderOrder={13} />
+      <mesh position={[-0.12, 0, 0]} renderOrder={13}><sphereGeometry args={[0.03, 10, 8]} /><meshBasicMaterial color="#ffcb2e" depthTest={false} toneMapped={false} /></mesh>
+      <Billboard position={[CALL_LEN + 0.05, 0, 0]}><Text {...t}>{name}</Text></Billboard>
+    </group>
+  ));
+}
+
+/* The model the reader is looking inside, so the lens can light it and dim the rest of the stage. */
+export const FOCUS = { obj: null };
+
+/* `down` greys the object out, stops it and tips it over; `hot` makes it shake; `open` takes it apart (so does hovering it). */
+export const Device = memo(function Device({ shape, down, hot, open, x = 0, y, scale = 1 }) {
+  const g = useRef(), inner = useRef(), hover = useRef(false);
   useFrame(({ clock }, dt) => {
     const o = g.current, k = MOTION.reduced ? 1 : 1 - Math.exp(-dt * 7), goal = down ? 0.3 : hot && !MOTION.reduced ? Math.sin(clock.elapsedTime * 34) * 0.035 : 0;
     o.rotation.z += (goal - o.rotation.z) * (hot && !down ? 1 : k);
   });
+  const st = useExplode(inner, () => open || hover.current, shape);
   const S = SHAPES[shape] || Server;
-  return <group ref={g} position={[x, y, -0.06]} scale={scale}><S q={down ? DEAD : LIVE} on={!down} /></group>;
+  const enter = () => { hover.current = true; FOCUS.obj = inner.current; };
+  const leave = () => { hover.current = false; if (FOCUS.obj === inner.current) FOCUS.obj = null; };
+  useEffect(() => { const o = inner.current; return () => { if (FOCUS.obj === o) FOCUS.obj = null; }; }, []);
+  return (
+    <group ref={g} position={[x, y, -0.06]} scale={scale}>
+      <group ref={inner}><S q={down ? DEAD : LIVE} on={!down} /></group>
+      <Callouts shape={shape} st={st} />
+      {/* An unseen box around the model, opened up, so the pointer does not fall through the gaps between its layers. */}
+      <mesh position={[0, 0.8, 0]} onPointerOver={enter} onPointerOut={leave}>
+        <boxGeometry args={[1, 1.6, 0.9]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+    </group>
+  );
 });
 
 /* The cutting mat everything stands on: printed grid, ruler edge and angle guides, drawn once per size. */

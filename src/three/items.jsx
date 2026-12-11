@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import fontUrl from '@fontsource/inter/files/inter-latin-600-normal.woff?url';
 import { BRIGHT, EMPH, MOTION } from './palette.js';
 import { Device, shapeFor } from './devices.jsx';
-import { Halo, PacketFx, fxOf, hoverColor, themeOf, useBlendColors } from './fx.jsx';
+import { ContactShadow, Halo, PacketFx, fxOf, hoverColor, themeOf, useBlendColors } from './fx.jsx';
 
 /*
   Declarative scene items. A lesson scene returns plain objects such as
@@ -50,47 +50,106 @@ function usePop(it, ref, target, reg) {
   Items move on a slightly under-damped spring (a little overshoot, then settle), pop in
   with a small scale overshoot, and blend colour. `rate` sets the spring speed as it set
   the old glide speed; `snap` jumps straight to the target. With reduced motion the
-  springs are critically damped (no overshoot) and nothing pulses.
+  springs are critically damped (no overshoot), nothing pulses and nothing hops.
+
+  Solid pieces (opt.solid) move like objects a hand puts on a table:
+  - When a scene opens they drop onto the mat one after another, left to right, and a piece
+    added later (a push, a new node) drops in from just above.
+  - A piece that lands squashes a little and springs back.
+  - A piece that travels sideways lifts off and steps aside as it goes, the way two cards
+    are swapped by hand: one passes behind, the other in front, so they never go through each other.
+  The spring runs on a base position; the hop and the side step are added on top of it.
 */
 const ZETA = 0.7, POP_W = 15, POP_ZETA = 0.55, STEP = 1 / 120;
+const OPENING = 1.0, DROP_OPEN = 1.5, DROP_LATER = 0.7, HOP_MIN = 0.35;
 const tmpC = new THREE.Color();
+const hdist = (ax, az, bx, bz) => Math.hypot(bx - ax, bz - az);
 function useMotion(it, ref, target, mat, color, opt = {}) {
   const st = useRef(null);
-  if (!st.current) st.current = { vx: 0, vy: 0, vz: 0, vs: 0 };
+  if (!st.current) st.current = { vx: 0, vy: 0, vz: 0, vs: 0, base: null, wait: 0, drop: false, trip: null, tx: 0, tz: 0, land: -1, sq: 0, sc: null };
   useFrame(({ clock }, dt) => {
     const o = ref.current;
     if (!o) return;
-    const s = st.current, T = target.current, p = o.position, reduced = MOTION.reduced;
-    if (it.snap) { p.copy(T); s.vx = s.vy = s.vz = 0; }
+    const s = st.current, T = target.current, p = o.position, reduced = MOTION.reduced, solid = opt.solid && !reduced && !it.snap;
+    if (!s.base) { // first frame
+      s.base = p.clone(); s.tx = T.x; s.tz = T.z; s.sc = o.scale.x;
+      if (solid && !it.noPop) {
+        const opening = clock.elapsedTime < OPENING;
+        s.base.y += opening ? DROP_OPEN : DROP_LATER;
+        s.wait = opening ? 0.06 + Math.min(1, Math.max(0, (T.x + 9) / 18)) * 0.55 : 0;
+        s.drop = true;
+      }
+    }
+    if (s.wait > 0) { // waiting for its turn to drop in: stay out of sight
+      s.wait -= Math.min(dt, 0.1);
+      o.scale.setScalar(0.001); s.sc = 0.001;
+      p.copy(s.base);
+      return;
+    }
+    const B = s.base;
+    // Reacting to a new role: a piece that becomes the one being looked at hops, one that
+    // reaches its final place settles with a small squash, and any change flashes briefly.
+    if (s.c !== undefined && s.c !== it.c) {
+      if (solid && EMPH.has(it.c) && !s.trip) { s.vy += 3.4; s.drop = true; }
+      else if (solid && it.c === 'done') { s.land = clock.elapsedTime; s.sq = 0.1; }
+      if (!reduced) s.flash = 1;
+    }
+    s.c = it.c;
+    // A new target some way off sideways starts a trip: lift and step aside on the way there.
+    if (solid && (T.x !== s.tx || T.z !== s.tz)) {
+      const len = hdist(B.x, B.z, T.x, T.z);
+      s.trip = len > HOP_MIN ? { len, nx: (T.z - B.z) / len, nz: -(T.x - B.x) / len } : null;
+      s.tx = T.x; s.tz = T.z;
+    }
+    if (it.snap) { B.copy(T); s.vx = s.vy = s.vz = 0; s.trip = null; s.drop = false; }
     else {
-      const dx = T.x - p.x, dy = T.y - p.y, dz = T.z - p.z;
+      const dx = T.x - B.x, dy = T.y - B.y, dz = T.z - B.z;
       const err = dx * dx + dy * dy + dz * dz, vel = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
-      if (err < 1e-8 && vel < 1e-6) { if (err > 0) p.copy(T); s.vx = s.vy = s.vz = 0; }
-      else if (dt > 0.1) { p.lerp(T, damp(dt, it.rate || 9)); s.vx = s.vy = s.vz = 0; } // throttled tab: just glide
+      if (err < 1e-8 && vel < 1e-6) { if (err > 0) B.copy(T); s.vx = s.vy = s.vz = 0; s.drop = false; }
+      else if (dt > 0.1) { B.lerp(T, damp(dt, it.rate || 9)); s.vx = s.vy = s.vz = 0; } // throttled tab: just glide
       else {
         const w = (it.rate || 9) * 1.3, kk = w * w, cc = 2 * (reduced ? 1 : ZETA) * w;
-        const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n, floor = Math.min(T.y, 0), wasAbove = p.y >= floor - 1e-6;
-        let x = p.x, y = p.y, z = p.z, vx = s.vx, vy = s.vy, vz = s.vz;
+        const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n, floor = s.drop ? T.y : Math.min(T.y, 0), wasAbove = B.y >= floor - 1e-6;
+        let x = B.x, y = B.y, z = B.z, vx = s.vx, vy = s.vy, vz = s.vz;
         for (let i = 0; i < n; i++) {
           vx += (kk * (T.x - x) - cc * vx) * h; x += vx * h;
           vy += (kk * (T.y - y) - cc * vy) * h; y += vy * h;
           vz += (kk * (T.z - z) - cc * vz) * h; z += vz * h;
         }
-        if (wasAbove && y < floor) { y = floor; vy = 0; } // never sink into the floor
-        p.set(x, y, z); s.vx = vx; s.vy = vy; s.vz = vz;
+        if (wasAbove && y < floor) { // touched down
+          if (s.drop && vy < -1.5) { s.land = clock.elapsedTime; s.sq = Math.min(0.2, -vy * 0.016); }
+          y = floor; vy = 0; s.drop = false;
+        }
+        B.set(x, y, z); s.vx = vx; s.vy = vy; s.vz = vz;
       }
     }
-    const goal = (it.scale || 1) * (opt.hov && opt.hov.current ? 1.04 : 1), sc = o.scale.x;
+    p.copy(B);
+    if (s.trip) {
+      const t = s.trip, left = hdist(B.x, B.z, T.x, T.z), u = Math.min(1, Math.max(0, 1 - left / t.len)), arc = 4 * u * (1 - u);
+      if (left < 0.01 && Math.abs(s.vx) + Math.abs(s.vz) < 0.05) s.trip = null;
+      else {
+        p.y += arc * Math.min(0.5, 0.12 + t.len * 0.12);
+        const side = arc * Math.min(0.42, 0.1 + t.len * 0.1);
+        p.x += t.nx * side; p.z += t.nz * side;
+      }
+    }
+    // The current piece is never quite still: it breathes up and down a little.
+    if (solid && it.c === 'act') p.y += (0.5 - 0.5 * Math.cos(clock.elapsedTime * 3.2)) * 0.05;
+    const goal = (it.scale || 1) * (opt.hov && opt.hov.current ? 1.04 : 1), sc = s.sc;
     if (Math.abs(goal - sc) > 1e-4 || Math.abs(s.vs) > 1e-3) {
-      if (reduced || dt > 0.1) { o.scale.setScalar(sc + (goal - sc) * damp(dt, 8)); s.vs = 0; }
+      if (reduced || dt > 0.1) { s.sc = sc + (goal - sc) * damp(dt, 8); s.vs = 0; }
       else {
         const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n;
         let v = s.vs, x = sc;
         for (let i = 0; i < n; i++) { v += (POP_W * POP_W * (goal - x) - 2 * POP_ZETA * POP_W * v) * h; x += v * h; }
         s.vs = v;
-        o.scale.setScalar(Math.max(0.001, x));
+        s.sc = Math.max(0.001, x);
       }
     }
+    // Squash on landing: flatter and wider for a moment, then a small rebound.
+    const since = clock.elapsedTime - s.land;
+    const q = s.land >= 0 && since < 0.6 ? s.sq * Math.exp(-since * 9) * Math.cos(since * 26) : 0;
+    o.scale.set(s.sc * (1 + q * 0.5), s.sc * (1 - q), s.sc * (1 + q * 0.5));
     if (mat && mat.current) {
       const m = mat.current, k = damp(dt, it.rate || 9), fx = opt.fx;
       m.color.lerp(color, k);
@@ -99,6 +158,7 @@ function useMotion(it, ref, target, mat, color, opt = {}) {
         if (EMPH.has(it.c)) e += reduced ? fx.emph : fx.emph + fx.pulse * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.1));
       }
       if (e > 0) tmpC.copy(color).multiplyScalar(e); else tmpC.copy(BLACK);
+      if (s.flash > 0.01) { const f = s.flash * 0.2; tmpC.r += f; tmpC.g += f; tmpC.b += f; s.flash *= Math.exp(-dt * 7); }
       if (fx && opt.hov && opt.hov.current) { const hc = opt.hc, f = fx.hover; tmpC.r += hc.r * f; tmpC.g += hc.g * f; tmpC.b += hc.b * f; }
       m.emissive.lerp(tmpC, Math.max(k, damp(dt, 12)));
     }
@@ -122,7 +182,8 @@ function usePick(it, hov) {
 
 /* The floor halo is mounted the first time an item is emphasised, then fades in and out. */
 function useHalo(it) {
-  const on = EMPH.has(it.c) && it.o == null && it.halo !== false;
+  // A node that is overloaded (the bottleneck of a simulation) glows too, in its red.
+  const on = (EMPH.has(it.c) || it.hot) && it.o == null && it.halo !== false;
   const had = useRef(false);
   if (on) had.current = true;
   return [on, had.current];
@@ -160,7 +221,7 @@ function Block({ it }) {
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c || pal.node), [pal, it.c]);
   usePop(it, g, target, reg);
   useLayoutEffect(() => { if (m.current) m.current.color.copy(color); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useMotion(it, g, target, m, color, { glow: 0.55, hov, hc: hoverColor(pal), fx: fxOf(pal) });
+  useMotion(it, g, target, m, color, { glow: 0.55, hov, hc: hoverColor(pal), fx: fxOf(pal), solid: true });
   const [haloOn, haloMounted] = useHalo(it);
   const tcol = textColor(pal, it);
   const [cLabel, cSub, cFace, cTop] = useBlendColors([tcol, pal[it.stc] || (BRIGHT.has(it.c) ? pal.on : pal.muted), pal[it.fcol] || tcol, pal[it.topc] || pal.ink]);
@@ -171,10 +232,10 @@ function Block({ it }) {
   const fs = it.fs || Math.min(0.36, h * (it.sub ? 0.36 : 0.5), (w * 1.6) / Math.max(3, String(it.label ?? '').length));
   const tfs = it.fs || Math.min(0.34, d * (it.sub ? 0.3 : 0.45), (w * 1.7) / Math.max(3, String(it.label ?? '').length));
   const sfs = Math.min(tfs * 0.78, (w * 1.75) / Math.max(3, String(it.sub ?? '').length)); // keep a long subtitle on one line
-  const mat = <meshStandardMaterial ref={m} roughness={0.42} metalness={0.06} emissiveIntensity={1} transparent={it.o != null} opacity={it.o ?? 1} depthWrite={it.o == null} />;
+  const mat = <meshPhysicalMaterial ref={m} roughness={0.38} metalness={0.04} clearcoat={0.5} clearcoatRoughness={0.28} emissiveIntensity={1} transparent={it.o != null} opacity={it.o ?? 1} depthWrite={it.o == null} />;
   return (
     <group ref={g}>
-      {shape && <group {...pick}><Device shape={shape} down={!!it.down} hot={!!it.hot} x={it.aside ? -w * 0.2 : 0} y={h} scale={Math.min(1.2, w * (it.aside ? 0.5 : 0.55))} /><Plate it={it} w={w} h={h} d={d} pal={pal} /></group>}
+      {shape && <group {...pick}><Device shape={shape} down={!!it.down} hot={!!it.hot} open={!!it.open} x={it.aside ? -w * 0.2 : 0} y={h} scale={Math.min(1.2, w * (it.aside ? 0.5 : 0.55))} /><Plate it={it} w={w} h={h} d={d} pal={pal} /></group>}
       {it.plain
         ? <mesh position={[0, h / 2, 0]} castShadow={!it.o} receiveShadow {...pick}><boxGeometry args={[w, h, d]} />{mat}</mesh>
         : <RoundedBox args={[w, h, d]} radius={Math.min(0.09, w / 5, h / 3, d / 5)} smoothness={3} position={[0, h / 2, 0]} castShadow={!it.o} receiveShadow {...pick}>{mat}</RoundedBox>}
@@ -192,6 +253,7 @@ function Block({ it }) {
           <Text font={FONT} fontSize={it.ts || 0.3} color={cTop} outlineWidth={0.05} outlineColor={pal.bg} anchorX="center" anchorY="bottom">{tx(it.top)}</Text>
         </Billboard>
       )}
+      {!it.plain && it.o == null && Math.max(w, d) >= 0.3 && <ContactShadow w={w} d={d} group={g} base={it.p[1] || 0} />}
       {(haloMounted || pick.onClick) && Math.max(w, d) >= 0.3 && <Halo pal={pal} w={w} d={d} round={Math.min(0.09, w / 5, d / 5)} on={haloOn} src={m} group={g} hov={hov} />}
     </group>
   );
@@ -205,14 +267,14 @@ function Ball({ it }) {
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c || pal.def), [pal, it.c]);
   usePop(it, g, target, reg);
   useLayoutEffect(() => { if (m.current) m.current.color.copy(color); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useMotion(it, g, target, m, color, { glow: 0.6, hov, hc: hoverColor(pal), fx: fxOf(pal) });
+  useMotion(it, g, target, m, color, { glow: 0.6, hov, hc: hoverColor(pal), fx: fxOf(pal), solid: true });
   const [haloOn, haloMounted] = useHalo(it);
   const [cLabel, cTop] = useBlendColors([textColor(pal, it), pal[it.topc] || pal.ink]);
   return (
     <group ref={g}>
       <mesh castShadow receiveShadow {...pick}>
         <sphereGeometry args={[r, 40, 28]} />
-        <meshStandardMaterial ref={m} roughness={0.32} metalness={0.12} emissiveIntensity={1} />
+        <meshPhysicalMaterial ref={m} roughness={0.26} metalness={0.05} clearcoat={1} clearcoatRoughness={0.12} emissiveIntensity={1} />
       </mesh>
       {it.label != null && (
         <Billboard>
@@ -230,6 +292,7 @@ function Ball({ it }) {
           <meshBasicMaterial color={pal[it.ring] || it.ring} toneMapped={false} />
         </mesh>
       )}
+      {r >= 0.15 && <ContactShadow w={r * 1.6} d={r * 1.6} group={g} bottom={-r} strength={0.45} />}
       {(haloMounted || pick.onClick) && r >= 0.15 && <Halo pal={pal} w={r * 2} d={r * 2} round={r} on={haloOn} src={m} group={g} hov={hov} />}
     </group>
   );
@@ -242,13 +305,13 @@ function Piece({ it }) {
   target.current.set(it.p[0], it.p[1] || 0, it.p[2]);
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c), [pal, it.c]);
   // One material shared by the four parts, so colour changes blend over the whole piece.
-  const [mat] = useState(() => new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.2, emissiveIntensity: 1 }));
+  const [mat] = useState(() => new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, metalness: 0.12, clearcoat: 0.8, clearcoatRoughness: 0.15, emissiveIntensity: 1 }));
   useEffect(() => () => mat.dispose(), [mat]);
   if (mat.transparent !== (it.o != null)) { mat.transparent = it.o != null; mat.needsUpdate = true; }
   mat.opacity = it.o ?? 1;
   const m = useMemo(() => ({ current: mat }), [mat]);
   usePop(it, g, target, reg);
-  useMotion(it, g, target, m, color, { glow: 0.5, fx: fxOf(pal) });
+  useMotion(it, g, target, m, color, { glow: 0.5, fx: fxOf(pal), solid: true });
   const [haloOn, haloMounted] = useHalo(it);
   const s = it.size || 0.5;
   return (
@@ -257,6 +320,7 @@ function Piece({ it }) {
       <mesh position={[0, s * 0.62, 0]} castShadow material={mat}><cylinderGeometry args={[s * 0.16, s * 0.34, s * 0.8, 32]} /></mesh>
       <mesh position={[0, s * 1.08, 0]} castShadow material={mat}><cylinderGeometry args={[s * 0.32, s * 0.16, s * 0.2, 8]} /></mesh>
       <mesh position={[0, s * 1.27, 0]} castShadow material={mat}><sphereGeometry args={[s * 0.11, 20, 14]} /></mesh>
+      <ContactShadow w={s * 0.9} d={s * 0.9} group={g} base={it.p[1] || 0} strength={0.4} />
       {haloMounted && <Halo pal={pal} w={s} d={s} round={s / 2} on={haloOn} src={m} group={g} />}
     </group>
   );
