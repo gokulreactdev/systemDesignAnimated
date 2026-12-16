@@ -9,6 +9,7 @@ import { compute, initOpts, initVals } from './FramePlayer.jsx';
 import { Picto } from './PictureIt.jsx';
 import { Reveal, Ring, rise, stagger } from './motionbits.jsx';
 import { Icon } from './icons.jsx';
+import Film from './Film.jsx';
 
 /* The first system design simulation, running by itself with nobody at the controls. */
 function HeroStage() {
@@ -95,6 +96,7 @@ export default function Home() {
         </motion.div>
         {hasWebGL && <div className="hero-stage"><HeroStage /></div>}
       </section>
+      <Film />
       <div>
         {TRACKS.map(t => {
           const ls = Reg.lessons.filter(l => l.track === t.id), n = ls.filter(l => done.has(l.id)).length;
