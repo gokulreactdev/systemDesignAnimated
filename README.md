@@ -6,6 +6,8 @@
 
 An animated study site for algorithms and system design. Every lesson is a small 3D model on a cutting mat. Algorithms play step by step with their pseudocode lighting up. Design topics are live simulations with a guided tour that works the controls for you, until you take over and break things yourself.
 
+You can put your hands on the models: drag a bar in the sorting lesson, a town on Dijkstra's map or a server around the hash ring, tap a server to crash it, and the lesson recalculates as you go. "Quiz me" pauses an algorithm and asks what it will do next, and each simulation asks for a guess before its most surprising step. Nothing depends on dragging: every lesson also works with taps, buttons and text fields.
+
 **38 lessons in four tracks**
 
 | Track | Lessons |
@@ -39,7 +41,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # static site in dist/
 npm run preview    # serve the built site
-npm run check      # run every live simulation and its guided tour headlessly and validate the output
+npm run check      # run every simulation, guided tour, tap, drag and quiz question headlessly and validate the output
 npm run icons      # rebuild the icon imports after changing src/content/pictures.js
 ```
 
@@ -61,10 +63,14 @@ src/
     web-*.js, mob-*.js  frontend and mobile simulations (loaded automatically)
     simkit.js           shared simulation toolkit: clock, packets, 2D boxes, 3D nodes
   content/tours.js      the guided tour of each simulation
+  content/guesses-*.js  the guess each simulation asks for before a surprising step
+  content/predict.js    "Quiz me" questions for the algorithm lessons
   content/pictures.js   picture pairs and icons for each lesson
   content/*-extra.js    short explainers and quizzes, keyed by lesson id
   content/code/         code examples in other languages, named <lesson id>.<extension>
-scripts/check-sims.mjs  headless checker for all simulations and tours
+scripts/check-sims.mjs     headless checker for all simulations: controls, tours, taps, drags and guesses
+scripts/check-hands.mjs    the same for taps and drags in the algorithm lessons (src/three/hands-dsa.js)
+scripts/check-predict.mjs  answers every quiz question a second way (src/content/predict.js)
 scripts/make-pictos.mjs writes src/components/pictos.js
 ```
 
@@ -72,7 +78,7 @@ scripts/make-pictos.mjs writes src/components/pictos.js
 
 1. Add a lesson object with `App.add({ id, track, title, blurb, viz, body, table, practice, code })` in the matching file under `src/lessons/`. For a live simulation, use `kind: 'sim'` with a `mount(api)` that returns `tick`, `draw`, `stats`, `scene` and `packets`, and wrap it with `sim3d()` from `simkit.js`.
 2. Add its explainer and quiz to a `src/content/*-extra.js` file under the same id, and its picture pairs to `src/content/pictures.js` (then run `npm run icons`).
-3. For a live simulation, add a tour to `src/content/tours.js`. `node scripts/check-sims.mjs <lesson id> --tour` prints what the simulation does at each step.
+3. For a live simulation, add a tour to `src/content/tours.js`. `node scripts/check-sims.mjs <lesson id> --tour` prints what the simulation does at each step. Return `hands()` (what can be tapped now), `click(id)` and, for items marked `grab`, `drag(...)` so readers can work the model, and add a guess to `src/content/guesses-*.js`.
 4. For more code languages, add files such as `src/content/code/<lesson id>.js` or `.java` (`.py`, `.kt` and `.swift` also work). Each one becomes a tab.
 5. Run `npm run check` and `npm run build`.
 

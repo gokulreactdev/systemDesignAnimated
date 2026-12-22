@@ -11,7 +11,7 @@ import { Reveal, Ring, rise, stagger } from './motionbits.jsx';
 import { Icon } from './icons.jsx';
 import Film from './Film.jsx';
 
-/* The first system design simulation, running by itself with nobody at the controls. */
+/* The first system design simulation, running by itself until somebody taps one of its parts. */
 function HeroStage() {
   const l = Reg.byId['request-journey'];
   const [sim] = useState(() => {
@@ -26,15 +26,19 @@ function HeroStage() {
       last = ts;
       sim.s.tick(dt);
       t += dt;
-      if (t > 13000) { t = 0; n++; sim.press('dns', n % 2 === 1); sim.press('cache', n % 2 === 1); sim.press('go', true); } // alternate a warm and a cold trip
+      if (t > 13000 && !sim.mine) { t = 0; n++; sim.press('dns', n % 2 === 1); sim.press('cache', n % 2 === 1); sim.press('go', true); } // alternate a warm and a cold trip
       raf = requestAnimationFrame(frame);
     };
     if (!Reg.reduced) raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, [sim]);
-  const build = useMemo(() => (W, D) => sim.s.scene(W, D), [sim]);
+  const build = useMemo(() => (W, D) => {
+    const sc = sim.s.scene(W, D), can = new Map((sim.s.hands && !Reg.reduced ? sim.s.hands() : []).map(h => [h.id, h.do]));
+    return { ...sc, items: sc.items.map(it => (can.has(it.pid) ? { ...it, pick: true, tip: can.get(it.pid) } : it)) };
+  }, [sim]);
+  const tap = id => { sim.mine = true; sim.s.click(id); };
   const packets = useMemo(() => (W, D) => sim.s.packets(W, D), [sim]);
-  return <Stage3D build={build} packets={packets} live sway depth={7} az={0.42} height={520} label="A web request travelling from a browser through DNS, a CDN, a load balancer and an app server to a cache and a database" />;
+  return <Stage3D build={build} packets={packets} onPick={tap} live sway depth={7} az={0.42} height={520} label="A web request travelling from a browser through DNS, a CDN, a load balancer and an app server to a cache and a database" />;
 }
 
 /* Thumbnail of a lesson: a real frame of the algorithm, which plays while you point at it, or the parts of the system in a row. */
@@ -88,7 +92,7 @@ export default function Home() {
       <section className="hero">
         <motion.div className="hero-t" variants={stagger(0.07)} initial="hidden" animate="show">
           <motion.h1 variants={rise}>See how software works</motion.h1>
-          <motion.p variants={rise}>{Reg.lessons.length} moving models of algorithms and system design. Watch one run, then break it.</motion.p>
+          <motion.p variants={rise}>{Reg.lessons.length} moving models of algorithms and system design. Drag the parts, break things, and guess what happens next.</motion.p>
           <motion.div variants={rise} className="cta">
             <a className="btn" href="#request-journey"><Icon n="play" />Follow a web request</a>
             <a className="btn ghost" href="#sorting">Sort some numbers</a>

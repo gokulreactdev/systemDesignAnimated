@@ -17,11 +17,12 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
   }
   const bar = (x, y, w, h, col, op = 1) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(Math.max(0, h))}" rx="2" style="fill:${col};stroke:none;opacity:${op}"/>`;
   const SM = 'font-size:11px';
-  /* A phone lying on the 3D floor: body, screen, lines of text or bars on the screen, caption in front. */
+  /* A phone lying on the 3D floor: body, screen, lines of text or bars on the screen, caption in front.
+     `at` places it by hand, `grab` lets the reader carry it, and `rate` sets how fast every part follows. */
   function phone3(n, P3, o) {
-    const p = P3(n), pw = o.land ? o.L : o.S, pd = o.land ? o.S : o.L, sw = pw - 0.18, sd = pd - 0.34;
+    const p = o.at || P3(n), pw = o.land ? o.L : o.S, pd = o.land ? o.S : o.L, sw = pw - 0.18, sd = pd - 0.34;
     const items = [
-      { t: 'block', k: 'n-' + n.id, p, s: [pw, 0.22, pd], c: o.dead ? 'dim' : 'node', pick: !!n.click, pid: n.id },
+      { t: 'block', k: 'n-' + n.id, p, s: [pw, 0.22, pd], c: o.dead ? 'dim' : 'node', pick: !!n.click, pid: n.id, grab: o.grab },
       { t: 'block', k: 'scr-' + n.id, p: [p[0], 0.22, p[2]], s: [sw, 0.03, sd], c: o.dead ? 'dim' : 'win', plain: true, noPop: true },
       { t: 'text', k: 'cap-' + n.id, p: [p[0], 0.02, p[2] + pd / 2 + 0.32], text: o.caption || n.label, size: 0.27, c: o.dead ? 'red' : 'ink', flat: true }
     ];
@@ -32,6 +33,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
       if (L.bar) items.push({ t: 'block', k: `lb-${n.id}-${i}`, nofit: true, p: [x0 + (sw - 0.24) / 2, 0.25, z], s: [sw - 0.24, 0.025, step * 0.5], c: L.c || 'slate', plain: true, noPop: true });
       else items.push({ t: 'text', k: `lt-${n.id}-${i}`, nofit: true, p: [L.center ? p[0] : x0, 0.27, z], text: L.text, size: L.size || Math.min(0.2, step * 0.62), c: L.c || 'ink', flat: true, ax: L.center ? 'center' : 'left' });
     });
+    if (o.rate) items.forEach(it => (it.rate = o.rate));
     return { items, p, pw, pd, sw, sd, step, z0 };
   }
 
@@ -47,8 +49,8 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
       legend: [['var(--red)', 'Event or request going out'], ['var(--slate)', 'State or data coming back'], ['var(--gold)', 'Write to the database or saved state']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const UI = { id: 'ui', label: 'Screen', x: 0, y: .34, click: true }, VM = { id: 'vm', label: 'ViewModel', x: .37, y: .34 }, RP = { id: 'rp', label: 'Repository', x: .7, y: .34 };
-        const DB = { id: 'db', label: 'Local DB', x: 1, y: 0 }, AP = { id: 'ap', label: 'Server API', x: 1, y: .8 }, SS = { id: 'ss', label: 'Saved state', x: .37, y: 1 };
+        const UI = { id: 'ui', label: 'Screen', x: 0, y: .34, click: true }, VM = { id: 'vm', label: 'ViewModel', x: .37, y: .34, click: true }, RP = { id: 'rp', label: 'Repository', x: .7, y: .34, click: true };
+        const DB = { id: 'db', label: 'Local DB', x: 1, y: 0 }, AP = { id: 'ap', label: 'Server API', x: 1, y: .8, click: true }, SS = { id: 'ss', label: 'Saved state', x: .37, y: 1, click: true };
         const E = [[UI, VM], [VM, RP], [RP, DB], [RP, AP], [VM, SS]];
         const Q0 = 'red shoes';
         let online = true, holder = 'vm', saveQ = true, auto = true;
@@ -57,7 +59,8 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
         let calls = 0, reads = 0, lost = 0, tServer = 0, tAuto = 0, last = null;
 
         api.controls(B('rot', 'Rotate screen', true) + B('kill', 'Kill app process') + B('ref', 'Tap refresh') + C('net', 'Network on', true) +
-          S('hold', 'Screen state lives in', [['vm', 'a ViewModel'], ['screen', 'the screen object']], 'vm') + C('save', 'Save query in saved state', true) + C('auto', 'Auto refresh', true), (k, v) => {
+          S('hold', 'Screen state lives in', [['vm', 'a ViewModel'], ['screen', 'the screen object']], 'vm') + C('save', 'Save query in saved state', true) + C('auto', 'Auto refresh', true), change);
+        function change(k, v) {
           if (k === 'rot') rotate();
           if (k === 'kill') kill();
           if (k === 'ref') refresh(true);
@@ -65,7 +68,9 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
           if (k === 'hold') { holder = v; api.say(v === 'vm' ? 'State lives in a ViewModel, which outlives the screen during a rotation.' : 'Anti-pattern: the screen object owns its state, so anything that destroys the screen destroys the state too.', v !== 'vm'); }
           if (k === 'save') { saveQ = v; api.say(v ? 'The search text is copied into saved state, which the OS keeps even if it kills the process.' : 'No saved state: the search text only lives in memory.', !v); }
           if (k === 'auto') auto = v;
-        });
+        }
+        /* A tap on the stage that stands for a checkbox: move the checkbox too. */
+        const flip = (k, v) => { api.set(k, v); change(k, v); };
 
         const hop = (a, b, cls, label, fn, o = {}) => { const e = ep; net.send(a, b, { dur: o.dur || 520, cls, label, drop: o.drop, done: () => { if (e === ep && fn) fn(); } }); };
         /* The database query is observable: every change to the table flows up as new state. */
@@ -134,9 +139,10 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
             alive = false; ep++; net.ps.length = 0; fetching = false; rebuilding = false; vmDown = false;
             vmData = null; vmQuery = null; uiData = null; uiQuery = null;
             api.say('Process killed. Everything in memory is gone: screen, ViewModel and repository. Only the database and the saved state, which the OS holds, survive.', true);
-            clk.after(2400, restore);
+            const e = ep;
+            clk.after(2400, () => { if (!alive && e === ep) restore(); }); // unless the reader opened it already
           };
-          if (saveQ) { const e = ep; net.send(VM, SS, { dur: 520, cls: 'pk-g', label: 'save query', done: () => { if (e === ep) { savedQuery = vmQuery || ''; doKill(); } } }); }
+          if (saveQ) { const e = ep; net.send(VM, SS, { dur: 520, cls: 'pk-g', label: 'save query', done: () => { if (e === ep) { savedQuery = vmQuery || savedQuery; clk.after(0, doKill); } } }); }
           else clk.after(500, doKill);
         }
         function restore() {
@@ -164,7 +170,23 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
             tServer += dt; if (tServer > 6000) { tServer = 0; serverVer++; }
             if (auto) { tAuto += dt; if (tAuto > 7000) { tAuto = 0; if (alive && !killing && !rebuilding && !fetching) refresh(false); } }
           },
-          click(id) { if (id === 'ui') rotate(); },
+          hands: () => [
+            ...(alive ? [{ id: 'ui', do: 'Rotate the phone' }] : []),
+            { id: 'vm', do: alive ? 'Kill the app process' : 'Open the app again' },
+            ...(alive ? [{ id: 'rp', do: 'Refresh the list' }] : []),
+            { id: 'ap', do: online ? 'Cut the network' : 'Restore the network' },
+            { id: 'ss', do: saveQ ? 'Stop saving the query' : 'Save the query again' }
+          ],
+          click(id) {
+            if (id === 'ap') flip('net', !online);
+            else if (id === 'ss') flip('save', !saveQ);
+            else if (!alive) restore();
+            else if (killing) api.say('The app is being closed right now.');
+            else if (rebuilding) api.say('The screen is being rebuilt. Try again in a moment.');
+            else if (id === 'ui') rotate();
+            else if (id === 'vm') kill();
+            else if (id === 'rp') refresh(true);
+          },
           scene(W, DD) {
             labels();
             const w = nw3(W), P3 = map3(W, DD, { t: 0.15 }), h = hotOf(net), items = [];
@@ -172,7 +194,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, zipf, nw3, 
               S: 1.3, L: 2.1, land, dead: !alive, caption: 'Screen (UI)',
               lines: [{ text: screenText(), c: alive && uiQuery ? 'ink' : 'muted', center: true }, uiData != null && { bar: true }, uiData != null && { bar: true }, uiData != null && { bar: true }, { text: uiData != null ? 'list v' + uiData : '', c: 'muted', center: true }]
             });
-            const u = ph.p, r = P3(RP), x0 = u[0] - 1.28, x1 = r[0] + w / 2 + 0.3, z0 = u[2] - 1.3, z1 = u[2] + 1.62;
+            const u = ph.p, r = P3(RP), x0 = Math.max(-W / 2, u[0] - 1.28), x1 = r[0] + w / 2 + 0.3, z0 = u[2] - 1.3, z1 = u[2] + 1.62;
             items.push({ t: 'tile', k: 'proc', p: [(x0 + x1) / 2, 0.004, (z0 + z1) / 2], s: [x1 - x0, z1 - z0], c: alive ? 'slate' : 'red', o: 0.1 });
             items.push({ t: 'text', k: 'proc-l', p: [(x0 + x1) / 2, 0.02, z0 - 0.25], text: alive ? 'App process (memory)' : 'App process: killed', size: 0.26, c: alive ? 'muted' : 'red', flat: true });
             E.forEach(([a, b]) => items.push(edge3(a, b, edgeCls(h, a, b))));
@@ -279,8 +301,11 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
       mount(api) {
         const clk = Clock(), net = Net();
         const NAMES = ['Milk', 'Bread', 'Eggs'];
-        const SV = { id: 'sv', label: 'Sync server', x: .5, y: .4 };
-        const dev = (id, x) => ({ id, label: 'Phone ' + id.toUpperCase(), x, y: .4, click: true, off: false, items: NAMES.map(t => ({ title: t, done: false, rev: 0 })), outbox: [], sending: false, pulling: false, needPull: false, n: 0, next: 1200 + Math.random() * 1800 });
+        /* Where a phone is, as shares of the room it has: u from the server's side to the outer edge,
+           v from its home line toward the viewer. World positions follow from the floor size. */
+        const HOME = { u: .4, v: 0 }, FAR = { u: 1, v: 1 }, LEN = 2.3;
+        const SV = { id: 'sv', label: 'Sync server', x: .5, y: .4, click: true };
+        const dev = (id, x) => ({ at: { ...HOME }, held: false, glide: null, id, label: 'Phone ' + id.toUpperCase(), x, y: .4, click: true, off: false, items: NAMES.map(t => ({ title: t, done: false, rev: 0 })), outbox: [], sending: false, pulling: false, needPull: false, n: 0, next: 1200 + Math.random() * 1800 });
         const A = dev('a', 0), Bd = dev('b', 1), DV = [A, Bd];
         const srv = { rev: 0, items: NAMES.map(t => ({ title: t, done: false, rev: 0, t: 0, ft: { title: 0, done: 0 }, by: '' })), seen: new Set(), hit: [-9e9, -9e9, -9e9] };
         const PN = { lww: 'last write wins', server: 'server wins', merge: 'merge per field' };
@@ -289,19 +314,56 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
         api.controls(C('aoff', 'Phone A offline', false) + C('boff', 'Phone B offline', false) +
           S('pol', 'Conflict policy', [['lww', 'Last write wins'], ['server', 'Server wins'], ['merge', 'Merge per field']], 'lww') +
           B('ea', 'Edit on A') + B('eb', 'Edit on B') + B('both', 'Both edit Milk', true) + C('auto', 'Automatic edits', true), (k, v) => {
-          if (k === 'aoff') setOff(A, v);
-          if (k === 'boff') setOff(Bd, v);
+          if (k === 'aoff') toggle(A, v);
+          if (k === 'boff') toggle(Bd, v);
           if (k === 'pol') { policy = v; api.say({ lww: 'Last write wins: the edit with the later timestamp replaces the whole item. Simple, but the other edit is silently dropped.', server: 'Server wins: an edit based on an old version is rejected, and the phone takes the server copy. Nothing is overwritten, but the late edit is lost.', merge: 'Merge per field: each field keeps its own timestamp, so a title edit and a tick on the same item both survive.' }[v]); }
           if (k === 'ea') edit(A);
           if (k === 'eb') edit(Bd);
-          if (k === 'both') { edit(A, 0, 'title'); edit(Bd, 0, 'done'); api.say(`Phone A renames Milk while Phone B ticks it. Both edits start from the same version: a conflict. Policy: ${PN[policy]}.`); }
+          if (k === 'both') bothEdit();
           if (k === 'auto') auto = v;
         });
+        function bothEdit() { edit(A, 0, 'title'); edit(Bd, 0, 'done'); api.say(`Phone A renames Milk while Phone B changes its tick box. Both edits start from the same version: a conflict. Policy: ${PN[policy]}.`); }
 
-        function setOff(d, v) {
+        /* The floor plan: room for each phone, the line where the signal ends, and the server between them. */
+        let plan = null;
+        function room(W, DD) {
+          if (plan && plan.W === W && plan.DD === DD) return plan;
+          const S = Math.min(1.95, W * 0.15), sw = Math.min(2.3, W * 0.18), z = map3(W, DD, { t: 0.1 })(SV)[2];
+          const x0 = sw / 2 + S / 2 + 0.25, x1 = W / 2 - S / 2 - 0.1, back = 0.6, front = Math.max(0.3, DD / 2 - LEN / 2 - 1.6 - z);
+          const home = x0 + (x1 - x0) * HOME.u, R = home + 0.5, runs = [];
+          for (let k = 0, on = false; k <= 72; k++) { // the circle of signal, cut where it would leave the floor
+            const t = -Math.PI / 2 + (k / 72) * Math.PI * 2, x = Math.cos(t) * R, zz = z + Math.sin(t) * R;
+            const inside = Math.abs(x) < W / 2 - 0.1 && Math.abs(zz) < DD / 2 - 0.1;
+            if (inside) { if (!on) runs.push([]); runs[runs.length - 1].push([x, 0.015, zz]); }
+            on = inside;
+          }
+          return (plan = { W, DD, S, sw, z, x0, x1, back, front, R, runs: runs.filter(a => a.length > 1) });
+        }
+        const side = d => (d === A ? -1 : 1);
+        const place = (d, g) => [side(d) * (g.x0 + (g.x1 - g.x0) * d.at.u), 0, g.z + d.at.v * (d.at.v < 0 ? g.back : g.front)];
+        const reach = (d, g) => { const p = place(d, g); return Math.hypot(p[0], p[2] - g.z); };
+        const sendTo = (d, spot) => { d.glide = { from: { ...d.at }, to: spot, t: 0 }; };
+        /* The checkbox, a tap or the tour: the phone also moves to a spot that fits. */
+        function toggle(d, v) {
+          if (d.off !== v) setOff(d, v);
+          if (!d.held) sendTo(d, v ? FAR : HOME);
+        }
+        /* The reader carries a phone: past the end of the signal it goes offline by itself. */
+        function carry(d, phase, x, z, W, DD) {
+          const g = room(W, DD), clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+          d.held = phase === 'start' || phase === 'move'; d.glide = null;
+          if (Number.isFinite(x) && Number.isFinite(z)) {
+            const dz = z - g.z;
+            d.at = { u: clamp((x * side(d) - g.x0) / (g.x1 - g.x0), 0, 1), v: clamp(dz / (dz < 0 ? g.back : g.front), -1, 1) };
+          }
+          const far = reach(d, g);
+          if (!d.off && far > g.R) setOff(d, true, 'out of range');
+          else if (d.off && far < g.R - 0.2) setOff(d, false);
+        }
+        function setOff(d, v, why = 'offline') {
           d.off = v;
           api.set(d.id + 'off', v);
-          if (v) api.say(`${d.label} is offline. Edits still save to its local database at once and wait in its outbox.`, true);
+          if (v) api.say(`${d.label} is ${why}. Edits still save to its local database at once and wait in its outbox.`, true);
           else { d.needPull = true; api.say(`${d.label} is back online. It pushes its outbox, then pulls what changed while it was away.`); }
         }
         function edit(d, i = Math.floor(Math.random() * 3), f = Math.random() < .5 ? 'title' : 'done') {
@@ -368,9 +430,15 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
         const devSub = d => (d.off ? 'offline' : 'online') + (d.outbox.length ? `, ${d.outbox.length} queued` : '');
 
         return {
+          hint: 'Carry a phone away from the server, then bring it back.',
           tick(dt) {
             clk.tick(dt); net.tick(dt);
             DV.forEach(d => {
+              if (d.glide) {
+                const m = d.glide, k = Math.min(1, (m.t += dt) / 1400), e = k * k * (3 - 2 * k);
+                d.at = { u: m.from.u + (m.to.u - m.from.u) * e, v: m.from.v + (m.to.v - m.from.v) * e };
+                if (k >= 1) d.glide = null;
+              }
               if (auto) { d.next -= dt; if (d.next <= 0) { d.next = 2600 + Math.random() * 2600; edit(d); } }
               if (!d.off && !d.sending && d.outbox.length) push(d);
               if (!d.off && d.needPull && !d.pulling) pull(d);
@@ -381,21 +449,37 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
             ht += dt;
             if (ht > 500) { ht = 0; hist.push(A.outbox.length + Bd.outbox.length); if (hist.length > 80) hist.shift(); }
           },
-          click(id) { const d = DV.find(x => x.id === id); if (d) setOff(d, !d.off); },
+          hands: () => [
+            ...DV.map(d => ({ id: d.id, do: d.off ? `Bring ${d.label} back` : `Take ${d.label} offline` })),
+            { id: 'sv', do: 'Edit Milk on both phones' }
+          ],
+          click(id) {
+            const d = DV.find(x => x.id === id);
+            if (d) toggle(d, !d.off);
+            if (id === 'sv') bothEdit();
+          },
+          drag(id, phase, x, z, W, D) { const d = DV.find(q => q.id === id); if (d) carry(d, phase, x, z, W, D); },
           scene(W, DD) {
-            const P3 = map3(W, DD, { l: 0.15, r: 0.15, t: 0.1 }), h = hotOf(net), items = [];
+            const g = room(W, DD), P3 = n => (n === SV ? [0, 0, g.z] : place(n, g)), h = hotOf(net), items = [];
+            // A phone left near the edge of the signal keeps matching its state when the floor changes size.
+            DV.forEach(d => { if (!d.held && !d.glide && (d.off ? reach(d, g) < g.R - 0.21 : reach(d, g) > g.R + 0.01)) sendTo(d, d.off ? FAR : HOME); });
+            const zb = g.z - g.back - LEN / 2, zf = g.z + g.front + LEN / 2 + 1.5;
+            items.push({ t: 'tile', k: 'ground', p: [0, 0.002, (zb + zf) / 2], s: [(g.x1 + g.S / 2) * 2, zf - zb], c: 'slate', o: 0.04 }); // all the room there is, so the view stays put while phones move
+            g.runs.forEach((pts, k) => items.push({ t: 'poly', k: 'sig-' + k, nofit: true, pts, c: 'slate', w: 2, o: 0.5 }));
+            items.push({ t: 'text', k: 'sig-l', nofit: true, p: [0, 0.02, Math.min(g.z + g.R - 0.35, DD / 2 - 0.4)], text: 'signal ends at this line', size: 0.2, c: 'muted', flat: true });
             DV.forEach(d => items.push(edge3(d, SV, isHot(h, d, SV) ? 'hot' : d.off ? 'cut' : '')));
-            const S0 = Math.min(1.95, W * 0.15);
             DV.forEach(d => {
-              const ph = phone3(d, P3, { S: S0, L: 2.3, caption: d.label, step: 0.4, lines: [{ text: devSub(d), c: d.off ? 'red' : 'muted', size: 0.17 }, ...d.items.map((it, i) => ({ text: rowText(it), c: pend(d, i) ? 'gold' : 'ink', size: 0.19 }))] });
+              const first = items.length, rate = d.held || d.glide ? 24 : undefined;
+              const ph = phone3(d, P3, { S: g.S, L: LEN, grab: 'model', rate, caption: d.label, step: 0.4, lines: [{ text: devSub(d), c: d.off ? 'red' : 'muted', size: 0.17 }, ...d.items.map((it, i) => ({ text: rowText(it), c: pend(d, i) ? 'gold' : 'ink', size: 0.19 }))] });
               items.push(...ph.items);
-              const z = ph.p[2] + ph.pd / 2 + 1.0, n = Math.min(d.outbox.length, 7);
+              const z = ph.p[2] + ph.pd / 2 + 1.0, n = Math.min(d.outbox.length, Math.floor((ph.pw - 0.3) / 0.26) + 1);
               items.push({ t: 'tile', k: 'obx-' + d.id, p: [ph.p[0], 0.004, z], s: [ph.pw, 0.4], c: 'gold', o: 0.12 });
               for (let k = 0; k < n; k++) items.push({ t: 'block', k: `ob-${d.id}-${k}`, nofit: true, p: [ph.p[0] - ph.pw / 2 + 0.2 + k * 0.26, 0, z], s: [0.2, 0.22, 0.2], c: 'gold', glow: true, plain: true });
               items.push({ t: 'text', k: 'obt-' + d.id, nofit: true, p: [ph.p[0], 0.02, z + 0.4], text: d.outbox.length ? `outbox: ${d.outbox.length}` : 'outbox empty', size: 0.2, c: d.outbox.length ? 'gold' : 'muted', flat: true });
+              for (let k = first; k < items.length; k++) { items[k].nofit = true; if (rate) items[k].rate = rate; }
             });
-            const p = P3(SV), sw = Math.min(2.3, W * 0.18), sd = 1.9;
-            items.push({ t: 'block', k: 'n-sv', p, s: [sw, 0.4, sd], c: 'node' });
+            const p = P3(SV), sw = g.sw, sd = 1.9;
+            items.push({ t: 'block', k: 'n-sv', p, s: [sw, 0.4, sd], c: 'node', pick: true, pid: 'sv' });
             items.push({ t: 'text', k: 'sv-h', nofit: true, p: [p[0], 0.42, p[2] - sd / 2 + 0.3], text: `rev ${srv.rev}, ${PN[policy]}`, size: 0.16, c: 'muted', flat: true });
             srv.items.forEach((it, i) => {
               const flash = clk.t - srv.hit[i] < 1600;
@@ -405,7 +489,7 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
             items.push({ t: 'text', k: 'sv-cap', p: [p[0], 0.02, p[2] + sd / 2 + 0.32], text: 'Sync server', size: 0.27, c: 'ink', flat: true });
             return { items };
           },
-          packets: (W, DD) => net.pk3(map3(W, DD, { l: 0.15, r: 0.15, t: 0.1 })),
+          packets: (W, DD) => { const g = room(W, DD); return net.pk3(n => (n === SV ? [0, 0, g.z] : place(n, g))); },
           draw(W, H) {
             const cw = Math.max(124, Math.min(170, W * 0.25)), ch = 140, sw = Math.max(128, Math.min(180, W * 0.26)), P = mapper(W, H, cw, 44, 34), h = hotOf(net);
             let o = '';
@@ -431,7 +515,7 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
             const conv = divStart != null ? `apart ${((clk.t - divStart) / 1000).toFixed(1)} s` : lastConv == null ? 'in sync' : (lastConv / 1000).toFixed(1) + ' s';
             return `<div class="kpis">${kpi('Pending changes', `${A.outbox.length} + ${Bd.outbox.length}`, pendN > 4 ? 'bad' : '')}${kpi('Conflicts', conflicts)}${kpi('Edits lost', lostEdits, lostEdits ? 'bad' : '')}${kpi('Items that differ', `${dv} of 3`, dv ? 'bad' : 'good')}${kpi('Time to converge', conv)}</div>
               <h3>Outbox size, last 40 s</h3>${spark(hist, 6)}
-              <p class="note">Gold rows are local edits not yet confirmed by the server. "Edits lost" counts edits that the policy threw away or overwrote. Click a phone to toggle its network.</p>`;
+              <p class="note">Gold rows are local edits not yet confirmed by the server. "Edits lost" counts edits that the policy threw away or overwrote. Carry a phone past the signal line, or tap it, to take it offline.</p>`;
           }
         };
       }
@@ -518,8 +602,8 @@ actor SyncEngine {
       legend: [['var(--red)', 'Request going out'], ['var(--slate)', 'Response coming back'], ['var(--gold)', 'Batched analytics'], ['var(--red)', 'Outlined: lost, timed out or no signal']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const AP = { id: 'app', label: 'App', x: 0, y: .22 }, NW = { id: 'nw', label: 'Mobile network', x: .48, y: .22 }, SRV = { id: 'srv', label: 'API server', x: 1, y: 0 };
-        const CDN = { id: 'cdn', label: 'Image CDN', x: 1, y: .62 }, MEM = { id: 'mem', label: 'Memory cache', x: 0, y: 1 }, DSK = { id: 'dsk', label: 'Disk cache', x: .48, y: 1 };
+        const AP = { id: 'app', label: 'App', x: 0, y: .22, click: true }, NW = { id: 'nw', label: 'Mobile network', x: .48, y: .22, click: true }, SRV = { id: 'srv', label: 'API server', x: 1, y: 0, click: true };
+        const CDN = { id: 'cdn', label: 'Image CDN', x: 1, y: .62 }, MEM = { id: 'mem', label: 'Memory cache', x: 0, y: 1, click: true }, DSK = { id: 'dsk', label: 'Disk cache', x: .48, y: 1, click: true };
         const E = [[AP, NW], [NW, SRV], [NW, CDN], [AP, MEM], [MEM, DSK], [DSK, NW]];
         const QUAL = {
           wifi: { name: 'Wi-Fi', hop: 300, loss: .02, slow: .02, tail: 300 },
@@ -528,7 +612,7 @@ actor SyncEngine {
           flap: { name: 'Flapping', hop: 420, loss: .06, slow: .05, tail: 3500 }
         };
         const KB = { hdr: 0.8, evt: 0.2, pay: 1.5, img: 120 };
-        let q = 'lte', retries = true, jitter = true, idem = true, batching = true, cacheOn = true;
+        let q = 'lte', retries = true, jitter = true, idem = true, batching = true, cacheOn = true, cut = false;
         let rid = 0, payN = 0, payOk = 0, imgOk = 0, fails = 0, charges = 0, dup = 0, prevented = 0, retryN = 0, wakes = 0, used = 0;
         let radioUntil = -1, rs = [], rt = 0, memHits = 0, diskHits = 0, netImgs = 0, imgLoads = 0;
         let evQ = 0, evOldest = 0, tPay = 2500, tScroll = 3500, tEvt = 2000, wasOn = true, payState = 'ready';
@@ -536,7 +620,8 @@ actor SyncEngine {
         let crowdQ = [], crowdHist = [], cb = 0;
 
         api.controls(S('q', 'Network', [['wifi', 'Wi-Fi'], ['lte', '4G'], ['g3', 'Slow 3G'], ['flap', 'Flapping (drops out)']], 'lte') +
-          C('retry', 'Retries with backoff', true) + C('jit', 'Jitter', true) + C('idem', 'Idempotency keys', true) + C('batch', 'Batch analytics', true) + C('cache', 'Image cache', true) + B('pay', 'Pay now', true), (k, v) => {
+          C('retry', 'Retries with backoff', true) + C('jit', 'Jitter', true) + C('idem', 'Idempotency keys', true) + C('batch', 'Batch analytics', true) + C('cache', 'Image cache', true) + B('pay', 'Pay now', true), change);
+        function change(k, v) {
           if (k === 'q') { q = v; crowdHist = []; api.say({ wifi: 'Wi-Fi: short round trips, little loss, and a radio that sleeps almost at once.', lte: '4G: fine most of the time, but every transfer keeps the radio at high power for seconds afterwards.', g3: 'Slow 3G: long round trips, more loss, and slow server replies that hit the timeout. Retries start to matter.', flap: 'Flapping: the signal drops out for about 3 seconds in every 7, like a train going through tunnels.' }[v], v === 'g3' || v === 'flap'); }
           if (k === 'retry') { retries = v; api.say(v ? 'Retries on: a failed request waits, then tries again, up to 5 more times.' : 'Retries off: every timeout or lost packet is shown to the user as a failure.', !v); }
           if (k === 'jit') { jitter = v; api.say(v ? 'Jitter on: each wait is a random time up to the backoff limit, so phones spread out their retries.' : 'Jitter off: every phone waits exactly 0.5, 1, 2, 4 s. After an outage they all retry at the same instant. Choose Flapping to see the spike.', !v); }
@@ -544,18 +629,18 @@ actor SyncEngine {
           if (k === 'batch') { batching = v; api.say(v ? 'Batching on: analytics wait and ride along with the next request, or go every 15 s. The radio gets to sleep.' : 'Batching off: every analytics event wakes the radio on its own. Watch the radio meter.', !v); }
           if (k === 'cache') { cacheOn = v; if (!v) { mem.length = 0; disk.clear(); } api.say(v ? 'Image cache on: memory first, then disk, then the network.' : 'Cache off: every image comes over the network again, even one you saw a second ago.', !v); }
           if (k === 'pay') pay();
-        });
+        }
 
         const Q = () => QUAL[q];
         const onlineAt = t => q !== 'flap' || (t % 7000) < 4200;
-        const online = () => onlineAt(clk.t);
+        const online = () => !cut && onlineAt(clk.t); // cut: the reader took this phone's signal away
         const timeoutMs = () => 4 * Q().hop + 900;
         function wake(ms) {
           if (clk.t >= radioUntil) wakes++;
           radioUntil = Math.max(radioUntil, clk.t + ms + Q().tail);
         }
-        function pay() {
-          const r = { kind: 'pay', id: ++rid, pid: ++payN, key: 'k' + payN, att: 0, done: false, from: AP, dst: SRV, label: 'pay ' + payN };
+        function pay(lose) {
+          const r = { lose, kind: 'pay', id: ++rid, pid: ++payN, key: 'k' + payN, att: 0, done: false, from: AP, dst: SRV, label: 'pay ' + payN };
           payState = `${payN} sending`; attempt(r);
         }
         function sendEvents(n) {
@@ -572,15 +657,16 @@ actor SyncEngine {
           }
           r.waiting = false; r.att++;
           const a = r.att, lbl = r.label + (a > 1 ? ' try ' + a : '');
-          const qq = Q(), lostUp = Math.random() < qq.loss, slow = Math.random() < qq.slow ? 1800 + Math.random() * 1600 : 0;
-          let lostDown = Math.random() < qq.loss;
+          const qq = Q(), lose = r.lose && a === 1; // lose: the request arrives, but its reply does not
+          const lostUp = !lose && Math.random() < qq.loss, slow = !lose && Math.random() < qq.slow ? 1800 + Math.random() * 1600 : 0;
+          let lostDown = lose || Math.random() < qq.loss;
           wake(4 * qq.hop);
           if (batching && evQ && r.kind !== 'evt') { const n = evQ; evQ = 0; clk.after(60, () => sendEvents(n)); } // ride along while the radio is up anyway
           used += KB.hdr + (r.kind === 'pay' ? KB.pay : r.kind === 'evt' ? KB.evt * r.n : 0);
           clk.after(timeoutMs(), () => { if (!r.done && r.att === a) fail(r, a); });
           const cls = r.kind === 'evt' ? 'pk-g' : 'pk-r';
           net.send(r.from, NW, { dur: qq.hop, cls: lostUp ? 'pk-x' : cls, label: lbl, drop: lostUp ? .6 : undefined, done: () => {
-            if (lostUp) return; // vanished: only the timeout will notice
+            if (lostUp || cut) return; // vanished: only the timeout will notice
             net.send(NW, r.dst, { dur: qq.hop, cls, done: () => {
               const res = serve(r);
               clk.after(120 + slow, () => net.send(r.dst, NW, { dur: qq.hop, cls: 'pk', done: () => {
@@ -663,16 +749,16 @@ actor SyncEngine {
         return {
           tick(dt) {
             clk.tick(dt); net.tick(dt);
-            const on = online();
-            if (q === 'flap' && wasOn && !on) { crowd(clk.t); api.say('Signal lost. Requests in flight fail; new ones fail at once. Retries back off and wait for the signal to return.', true); }
-            if (q === 'flap' && !wasOn && on) api.say(jitter || !retries ? 'Signal back. With jitter, retries from many phones arrive spread out.' : 'Signal back. Without jitter, every phone that failed at the same moment retries at the same moment: see the spike in the panel.', !jitter && retries);
-            wasOn = on;
+            const on = online(), sig = onlineAt(clk.t);
+            if (q === 'flap' && wasOn && !sig) { crowd(clk.t); if (!cut) api.say('Signal lost. Requests in flight fail; new ones fail at once. Retries back off and wait for the signal to return.', true); }
+            if (q === 'flap' && !wasOn && sig && !cut) api.say(jitter || !retries ? 'Signal back. With jitter, retries from many phones arrive spread out.' : 'Signal back. Without jitter, every phone that failed at the same moment retries at the same moment: see the spike in the panel.', !jitter && retries);
+            wasOn = sig;
             while (crowdQ.length && crowdQ[0] <= clk.t) { crowdQ.shift(); cb++; }
             rt += dt;
             if (rt >= 250) {
               rt = 0;
               rs.push(radioOn() ? 1 : 0); if (rs.length > 120) rs.shift();
-              crowdHist.push((cb + (on ? 12 + Math.floor(Math.random() * 6) : 0)) * 4); cb = 0; if (crowdHist.length > 120) crowdHist.shift();
+              crowdHist.push((cb + (sig ? 12 + Math.floor(Math.random() * 6) : 0)) * 4); cb = 0; if (crowdHist.length > 120) crowdHist.shift();
             }
             tPay -= dt; if (tPay <= 0) { tPay = 14000; pay(); }
             tScroll -= dt; if (tScroll <= 0) { tScroll = 14000; for (let i = 0; i < 3; i++) { const id = pickImg() + 1; clk.after(i * 300, () => loadImage(id)); } }
@@ -680,6 +766,34 @@ actor SyncEngine {
             if (evQ && on) {
               if (!batching) { while (evQ) { evQ--; sendEvents(1); } }
               else if (clk.t - evOldest > 15000) { sendEvents(evQ); evQ = 0; }
+            }
+          },
+          hands: () => [
+            { id: 'app', do: 'Pay now' },
+            { id: 'nw', do: cut ? 'Bring the signal back' : 'Cut the signal' },
+            { id: 'srv', do: 'Pay, but lose the reply' },
+            { id: 'mem', do: !cacheOn ? 'Turn the image cache on' : mem.length ? 'Empty the memory cache' : 'Load a picture' },
+            { id: 'dsk', do: disk.size ? 'Delete the saved images' : 'Download a picture' }
+          ],
+          click(id) {
+            if (id === 'app') { pay(); api.say(online() ? `Payment ${payN} is on its way.` : `No signal, so payment ${payN} waits on the phone and goes out when the signal is back.`, !online()); }
+            if (id === 'nw') {
+              cut = !cut;
+              api.say(cut ? 'No signal. Whatever is in the air is lost, and new requests wait on the phone.' : onlineAt(clk.t) ? 'The signal is back, and everything that waited goes out now.' : 'You brought the signal back, but the phone is in one of its gaps. It returns in a moment.', cut);
+            }
+            if (id === 'srv') {
+              pay(true);
+              api.say(!online() ? 'No signal, so this payment waits. Its first reply will be lost once the signal is back.'
+                : !retries ? 'The server takes the money, but its reply gets lost. Without a retry, the phone reports an error for a payment that went through.'
+                : idem ? 'The server takes the money, but its reply gets lost. The phone times out and tries again with the same key, so the server can spot the repeat.'
+                  : 'The server takes the money, but its reply gets lost. The phone tries again, and without a key the server cannot tell it is the same payment.', true);
+            }
+            if (id === 'mem' || id === 'dsk') {
+              if (id === 'mem' && !cacheOn) { api.set('cache', true); change('cache', true); }
+              else if (id === 'mem' && mem.length) { mem.length = 0; api.say('The phone was short of memory and dropped the decoded pictures. The next ones come from the disk, still without the network.'); }
+              else if (id === 'dsk' && disk.size) { disk.clear(); api.say('The saved image files are gone. Pictures that are not in memory must be downloaded again.', true); }
+              else if (id === 'mem') { loadImage(pickImg() + 1); api.say('The app needs a picture. It looks in memory first, then on the disk, then on the network.'); }
+              else { let n = 1; while (mem.includes(n)) n++; loadImage(n); api.say(`The app needs picture ${n}, which is not on the phone, so it comes over the network.`); }
             }
           },
           scene(W, DD) {

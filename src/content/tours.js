@@ -4,6 +4,7 @@
   set   { control: value }    press  buttons to press, or [button, delay ms]
   click node to click         at     key of the 3D item to frame in gold
   sec   seconds before the tour moves on (default 10)
+  keep  the step carries on from the stage as it is, even if the reader has changed something (others then start fresh)
   chain the step continues the one before it, so jumping here plays that one first (true, or ms to wait)
   `npm run check` verifies that every control, option and node named here exists.
 */
@@ -17,7 +18,7 @@ export const TOURS = {
   'load-balancing': [
     { t: 'Take turns', d: 'Round robin deals requests out like cards, even to slow Server 4.', at: 'n-s3', sec: 12 },
     { t: 'Pick the least busy', d: 'Each request now goes to the server with the fewest open ones. The gold pile shrinks.', set: { algo: 'lc' }, at: 'n-lb', sec: 12 },
-    { t: 'A server crashes', d: 'Traffic flows around it as soon as the balancer notices.', click: 's1', at: 'n-s1' },
+    { t: 'A server crashes', d: 'Traffic flows around it as soon as the balancer notices.', click: 's1', at: 'n-s1', chain: 4000 },
     { t: 'Rush hour', d: 'Twice the requests. See how high the gold queues get.', set: { rate: 10 }, at: 'n-u' },
     { t: 'Pin users to servers', d: 'IP hash always sends the same user to the same server, so the load is uneven.', set: { algo: 'hash', rate: 5 }, at: 'n-lb' }
   ],
@@ -49,8 +50,8 @@ export const TOURS = {
   'message-queue': [
     { t: 'Drop it and go', d: 'Producers leave messages here and never wait for the work.', set: { rate: 1 }, at: 'n-q' },
     { t: 'Traffic spike', d: 'Thirty messages land at once. The queue swells, and nothing is lost.', press: ['spike'], at: 'n-q' },
-    { t: 'Add workers', d: 'Five consumers work through the pile much faster than two.', set: { n: 5 }, at: 'n-c0', sec: 14 },
-    { t: 'A worker crashes', d: 'A message it had not finished returns to the queue for someone else.', set: { n: 2 }, click: 'c0', at: 'n-c0', sec: 12 },
+    { t: 'Add workers', d: 'Five consumers work through the pile much faster than two.', set: { n: 5, rate: 2 }, at: 'n-c0', sec: 14 },
+    { t: 'A worker crashes', d: 'A message it had not finished returns to the queue for someone else.', set: { n: 2, rate: 2 }, click: 'c0', at: 'n-c0', sec: 12, chain: 6000 },
     { t: 'Too few hands', d: 'Work arrives faster than it leaves, so the wait keeps growing.', set: { n: 1, rate: 5 }, at: 'n-q' }
   ],
   'rate-limiting': [
@@ -130,8 +131,8 @@ export const TOURS = {
     { t: 'Save here first', d: 'Each edit lands on the phone at once, then goes to the server.', at: 'n-a' },
     { t: 'Phone A loses signal', d: 'Edits still work. They wait in the gold outbox.', set: { aoff: true }, at: 'n-a', sec: 15 },
     { t: 'Back online', d: 'The outbox empties, and the copies match again.', set: { aoff: false }, at: 'n-sv', chain: 7000 },
-    { t: 'Two edits, one item', d: 'Last write wins, so one of the two edits disappears.', set: { pol: 'lww' }, press: ['both'], at: 'n-sv' },
-    { t: 'Merge them', d: 'The rename and the tick both survive.', set: { pol: 'merge' }, press: ['both'], at: 'n-sv' }
+    { t: 'Two edits, one item', d: 'Last write wins, so one of the two edits disappears.', set: { pol: 'lww', auto: false }, press: ['both'], at: 'n-sv' },
+    { t: 'Merge them', d: 'The new name and the tick box both survive.', set: { pol: 'merge' }, press: ['both'], at: 'n-sv' }
   ],
   'mob-network': [
     { t: 'One radio', d: 'Payments, pictures and analytics all share the same signal.', at: 'n-nw' },
@@ -142,17 +143,17 @@ export const TOURS = {
   ],
   'mob-push': [
     { t: 'Get an address', d: 'The phone gets a token, and your server sends pushes to it.', at: 'n-ps', sec: 12 },
-    { t: 'Phone is offline', d: 'Ten messages arrive for it. The push service holds only the newest.', set: { dev: 'off' }, press: ['burst'], at: 'n-ps', sec: 11 },
+    { t: 'Phone is offline', d: 'Ten messages arrive for it. The push service holds only the newest.', set: { dev: 'off' }, press: ['burst'], at: 'n-ps', sec: 11, chain: 5000 },
     { t: 'Back online', d: 'One notification shows up instead of ten.', set: { dev: 'fg' }, at: 'n-ph', chain: true },
     { t: 'Silent push', d: 'iOS allows only a few background wake-ups. The rest wait or expire.', set: { dev: 'bg', ptype: 'silent' }, at: 'n-ph', sec: 15 },
     { t: 'App removed', d: 'The old token is rejected, so your server deletes it.', set: { dev: 'fg', ptype: 'alert' }, press: ['uninst'], at: 'n-sv', sec: 12 }
   ],
   'mob-releases': [
     { t: 'Ship it', d: 'Version 4.3 waits for review, then reaches a few people at a time.', at: 'n-rv', sec: 16 },
-    { t: 'It has a bug', d: 'Red squares are phones that crashed in the last day.', at: 'n-cr', sec: 12 },
-    { t: 'Flip the switch', d: 'Turning the feature off remotely stops the crashes, with no new release.', set: { flag: false }, at: 'n-fl', sec: 14 },
-    { t: 'Ship the fix', d: 'The next version goes through review and rolls out.', set: { bug: false }, press: ['ship'], at: 'n-st', sec: 16 },
-    { t: 'Require the update', d: 'You can refuse old versions once the fix is out for everyone.', press: ['force'], at: 'n-st' }
+    { t: 'It has a bug', d: 'Red squares are phones that crashed in the last day.', at: 'n-cr', sec: 12, keep: true },
+    { t: 'Flip the switch', d: 'Turning the feature off remotely stops the crashes, with no new release.', set: { flag: false }, at: 'n-fl', sec: 14, keep: true },
+    { t: 'Ship the fix', d: 'The next version goes through review and rolls out.', set: { bug: false }, press: ['ship'], at: 'n-st', sec: 16, keep: true },
+    { t: 'Require the update', d: 'You can refuse old versions once the fix is out for everyone.', press: ['force'], at: 'n-st', keep: true }
   ],
   'mob-feed': [
     { t: 'Only what you see', d: 'Rows on screen have views. Everything else is just data.', at: 'n-ph' },

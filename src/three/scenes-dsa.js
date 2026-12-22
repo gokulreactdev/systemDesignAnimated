@@ -19,7 +19,11 @@ export function trackIds(frames, get, tag = 'a') {
   const out = frames.map(f => {
     const a = (f.s && get(f.s)) || [];
     let ids;
-    if (!prevA) ids = a.map(() => next++);
+    if (!prevA) { // a rearranged input keeps the identities its values had before (see hands-dsa.js)
+      const seed = frames.seed && frames.seed[tag];
+      ids = seed && seed.length === a.length ? seed.slice() : a.map(() => next++);
+      next = Math.max(next, ...ids.map(k => k + 1), 0);
+    }
     else {
       const used = new Set();
       ids = a.map((v, j) => {
@@ -43,11 +47,11 @@ export function trackIds(frames, get, tag = 'a') {
 
 /* ---------- shared builders ---------- */
 
-function rowLayout(n, W, max = 1.05) {
+export function rowLayout(n, W, max = 1.05) {
   const gap = n > 12 ? 0.12 : 0.2;
   const size = clamp((W * 0.9 - gap * (n - 1)) / n, 0.42, max);
   const total = n * size + gap * (n - 1);
-  return { size, gap, x: i => -total / 2 + size / 2 + i * (size + gap), total };
+  return { size, gap, x: i => -total / 2 + size / 2 + i * (size + gap), at: x => clamp(Math.round((x + total / 2 - size / 2) / (size + gap)), 0, n - 1), total };
 }
 
 /* A row of value cubes with index numbers behind and pointer labels in front. */
@@ -80,13 +84,14 @@ function cellRow(vals, W, z, o = {}) {
 }
 
 /* Bars for the sorting lessons. */
-function barScene(s, W, D, ids) {
-  const a = s.a, n = a.length, max = Math.max(...a, 1);
+export function barLayout(n, W, D) {
   const gap = n > 20 ? 0.08 : n > 12 ? 0.14 : 0.24;
   const bw = clamp((W * 0.92 - gap * (n - 1)) / n, 0.16, 0.95);
   const total = n * bw + gap * (n - 1);
-  const x = i => -total / 2 + bw / 2 + i * (bw + gap);
-  const Hmax = Math.min(5.4, D * 0.6);
+  return { bw, x: i => -total / 2 + bw / 2 + i * (bw + gap), at: x => clamp(Math.round((x + total / 2 - bw / 2) / (bw + gap)), 0, n - 1), Hmax: Math.min(5.4, D * 0.6) };
+}
+function barScene(s, W, D, ids, top) {
+  const a = s.a, max = top || Math.max(...a, 1), { bw, x, Hmax } = barLayout(a.length, W, D);
   const items = [];
   a.forEach((v, i) => {
     const c = (s.m && s.m[i]) || ((s.d || []).includes(i) ? 'done' : s.rg && (i < s.rg[0] || i > s.rg[1]) ? 'dim' : 'def');
@@ -131,10 +136,14 @@ function treeItems(nodes, root, W, D, cls, keyOf, z0, z1) {
   return items;
 }
 
+/* Where a graph node (given as fractions of the floor) stands, and back again. */
+export const graphPlace = (W, D, zb = 1.6) => ({
+  at: ([u, v]) => [-W / 2 + 0.9 + u * (W - 1.8), -D / 2 + 0.7 + v * (D - zb)],
+  from: (x, z) => [clamp((x + W / 2 - 0.9) / (W - 1.8), 0, 1), clamp((z + D / 2 - 0.7) / (D - zb), 0, 1)]
+});
 function graphItems(G, W, D, o) {
-  const items = [];
-  const X = id => -W / 2 + 0.9 + G.nodes[id][0] * (W - 1.8);
-  const Z = id => -D / 2 + 0.7 + G.nodes[id][1] * (D - (o.zb || 2.2));
+  const items = [], spot = graphPlace(W, D, o.zb || 2.2);
+  const X = id => spot.at(G.nodes[id])[0], Z = id => spot.at(G.nodes[id])[1];
   const R = W < 10 ? 0.34 : 0.42;
   G.edges.forEach(([a, b, w]) => {
     const k = o.ecls && (o.ecls[a + b] || o.ecls[b + a]);
@@ -168,12 +177,12 @@ export const DSA3D = {
     return { items, hud: [s.sum != null ? { text: `${s.a[s.L]} + ${s.a[s.R]} = ${s.sum}`, c: s.ok ? 'done' : 'cmp' } : '', `target ${d.t}`].filter(Boolean) };
   },
 
-  'sliding-window'({ s: st, W }) {
+  'sliding-window'({ s: st, W, fi, frames }) {
     const cls = st.s.map((_, i) => i === st.dup ? 'cmp' : i === st.R ? 'act' : (i >= st.L && i <= st.R) ? 'win' : st.end && i >= st.bl && i <= st.br ? 'done' : i < st.L ? 'dim' : 'def');
     const ptr = {};
     if (!st.end && st.R >= 0) { ptr[st.L] = 'left'; ptr[st.R] = st.L === st.R ? 'left right' : 'right'; }
     const z = -0.4;
-    const { items, L } = cellRow(st.s, W, z, { cls, ptr });
+    const { items, L } = cellRow(st.s, W, z, { cls, ptr, ids: trackIds(frames, f => f.s)[fi] });
     if (!st.end && st.R >= 0 && st.R >= st.L) {
       const x1 = L.x(st.L) - L.size / 2 - 0.1, x2 = L.x(st.R) + L.size / 2 + 0.1;
       items.push({ t: 'tile', k: 'win', p: [(x1 + x2) / 2, 0.006, z], s: [x2 - x1, L.size * 1.25], c: 'gold', o: 0.28, glow: true });
@@ -203,9 +212,9 @@ export const DSA3D = {
     return { items, hud: [s.gone ? 'empty range' : `range [${s.lo}, ${s.hi}]: ${Math.max(0, s.hi - s.lo + 1)} candidates`] };
   },
 
-  sorting({ s, W, D, fi, frames }) {
+  sorting({ s, W, D, fi, frames, held }) {
     const ids = trackIds(frames, st => st.a)[fi];
-    return { items: barScene(s, W, D, ids), hud: [] };
+    return { items: barScene(s, W, D, ids, held && held.max), hud: [] };
   },
 
   'linked-list'({ s, W }) {
@@ -257,7 +266,7 @@ export const DSA3D = {
     items.push({ t: 'block', k: 'qrail2-' + n, p: [qx0 + qw / 2, 0, size / 2 + 0.12], s: [qw, 0.16, 0.06], c: 'glass', o: 0.4, plain: true, noPop: true });
     s.q.forEach((v, i) => {
       const k = i === s.q.length - 1 && s.add ? 'act' : i === 0 && s.rm ? 'cmp' : 'def';
-      items.push({ t: 'block', k: 'q' + qids[i], p: [qx0 + 0.05 + size / 2 + i * (size + gap), 0, 0], s: [size, size * 0.7, size], c: k, label: v, onTop: true, glow: k !== 'def', fs: 0.32 });
+      items.push({ t: 'block', k: 'q' + qids[i], front: i === 0, p: [qx0 + 0.05 + size / 2 + i * (size + gap), 0, 0], s: [size, size * 0.7, size], c: k, label: v, onTop: true, glow: k !== 'def', fs: 0.32 });
     });
     if (s.q.length) {
       items.push({ t: 'text', k: 'qfront', p: [qx0 + 0.05 + size / 2, 0.02, size / 2 + 0.5], text: 'front', size: 0.26, c: 'cmp', flat: true });
@@ -316,8 +325,8 @@ export const DSA3D = {
     return { items, hud: [(s.kind === 'bfs' ? 'Queue (front → back): ' : 'Stack (bottom → top): ') + (s.list.join(' ') || 'empty'), { text: 'Visited: ' + (s.order.join(' → ') || '…'), c: 'done' }] };
   },
 
-  dijkstra({ s, W, D }) {
-    const items = graphItems(App.G2, W, D, { ncls: s.ncls, ecls: s.ecls, sub: s.sub, zb: 1.6 });
+  dijkstra({ s, d, W, D }) {
+    const items = graphItems(d.G || App.G2, W, D, { ncls: s.ncls, ecls: s.ecls, sub: s.sub, zb: 1.6 });
     return { items, hud: ['Priority queue: ' + (s.pq.join(' ') || 'empty')] };
   },
 

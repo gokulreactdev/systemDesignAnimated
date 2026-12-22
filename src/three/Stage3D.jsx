@@ -7,6 +7,7 @@ import { MOTION, PALETTES, reducedMotion, useTheme } from './palette.js';
 import { StudioEnv } from './fx.jsx';
 import { MiniatureLens } from './lens.jsx';
 import { drawMat } from './devices.jsx';
+import { Holding, newHold } from './hold.jsx';
 
 const FOV = 15, ELEV = 0.72; // a long lens looking down about 41°, close to an isometric drawing
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -183,8 +184,10 @@ const coarse = () => window.matchMedia && matchMedia('(pointer: coarse)').matche
   The 3D stage. `build(W, D)` returns { items, hud } in world units: the floor spans
   x in [-W/2, W/2] and z in [-D/2, D/2] (z grows toward the viewer).
   `live` re-runs build about 15 times a second (simulations); `packets(W, D)` is read every frame.
+  Items marked `pick` call onPick(id) when tapped, and items marked `grab` can be dragged: see hold.jsx for onHold.
+  An item's `tip` is the name tag shown beside the pointer while it is over that item.
 */
-export default function Stage3D({ build, packets, live, onPick, sway, height = 380, label, wide = true, fitMode = 'items', depth = 9, az = 0.2, lens = true }) {
+export default function Stage3D({ build, packets, live, onPick, onHold, sway, height = 380, label, wide = true, fitMode = 'items', depth = 9, az = 0.2, lens = true }) {
   const theme = useTheme();
   const pal = PALETTES[theme];
   const wrap = useRef();
@@ -192,10 +195,15 @@ export default function Stage3D({ build, packets, live, onPick, sway, height = 3
   const [, setBeat] = useState(0);
   const [resetKey, setResetKey] = useState(0);
   const [moved, setMoved] = useState(false);
+  const turn = useRef(null); // where the camera was when the reader began to turn it
   const reg = useMemo(() => new Map(), []);
   const controls = useRef();
   const canRotate = useMemo(() => !coarse() && !sway, [sway]);
   const seen = useRef(false);
+  const [hold] = useState(newHold);
+  const [busy, setBusy] = useState(false);
+  const tag = useRef(), held = useRef(null);
+  hold.tip = text => { const el = tag.current; if (!el) return; el.textContent = text || ''; el.classList.toggle('on', !!text); };
 
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -228,16 +236,24 @@ export default function Stage3D({ build, packets, live, onPick, sway, height = 3
   if (px.w) {
     try { out = build(W, D) || out; } catch (e) { console.error(e); out = { items: [], hud: ['Scene error: ' + e.message] }; }
   }
-  const fit = bounds(out.items, W, D, fitMode, live);
+  const free = bounds(out.items, W, D, fitMode, live);
+  if (!busy) held.current = free;
+  const fit = held.current; // the camera stays put while something is in hand, and reframes after it is let go
   const dims = useRef({ W, D });
   dims.current = { W, D };
+  const onHand = useMemo(() => (onHold ? e => { const at = onHold(e); if (live) setBeat(b => b + 1); return at; } : null), [onHold, live]);
+  const follow = e => {
+    if (!tag.current || e.pointerType !== 'mouse') return;
+    const r = wrap.current.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    tag.current.style.transform = `translate(${Math.min(x + 14, r.width - tag.current.offsetWidth - 8)}px, ${Math.max(6, y - 38)}px)`;
+  };
   const getPackets = useMemo(() => (packets ? () => packets(dims.current.W, dims.current.D) : null), [packets]);
 
   return (
     <div className="stage3d">
-      <div className="canvas-wrap" ref={wrap} style={{ '--h': height + 'px' }} aria-label={label} role="img">
+      <div className="canvas-wrap" ref={wrap} style={{ '--h': height + 'px' }} onPointerMove={follow}>
         {px.w > 0 && (
-          <Canvas flat shadows dpr={[1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} camera={{ fov: FOV, position: [0, 10, 12] }}
+          <div className="canvas-in" role="img" aria-label={label}><Canvas flat shadows dpr={[1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} camera={{ fov: FOV, position: [0, 10, 12] }}
             onPointerMissed={() => {}} frameloop="always">
             <PalCtx.Provider value={pal}>
               <RegCtx.Provider value={reg}>
@@ -253,20 +269,22 @@ export default function Stage3D({ build, packets, live, onPick, sway, height = 3
                   <StudioEnv dark={theme === 'dark'} />
                   <Mat pal={pal} fit={fit} />
                   <Suspense fallback={null}>
-                    <Items items={out.items} />
+                    <Holding hold={hold} onHold={onHand} dims={dims} controls={controls} onBusy={setBusy}><Items items={out.items} /></Holding>
                     {getPackets && <PacketLayer get={getPackets} />}
                   </Suspense>
                   {lens && <MiniatureLens fit={fit} {...(theme === 'dark' ? { vignette: 0.12, contrast: 1.02, sat: 1.14 } : {})} />}
                   {canRotate && (
                     <OrbitControls ref={controls} makeDefault enableZoom={false} enablePan={false} enableDamping dampingFactor={0.12}
                       minPolarAngle={0.25} maxPolarAngle={1.2} minAzimuthAngle={az - 0.95} maxAzimuthAngle={az + 0.95} rotateSpeed={0.55}
-                      onStart={() => setMoved(true)} />
+                      onStart={() => { const c = controls.current; turn.current = c && [c.getAzimuthalAngle(), c.getPolarAngle(), c.getDistance()]; }}
+                      onEnd={() => { const c = controls.current, t = turn.current; if (c && t && (Math.abs(c.getAzimuthalAngle() - t[0]) + Math.abs(c.getPolarAngle() - t[1]) > 0.02 || Math.abs(c.getDistance() - t[2]) > 0.1)) setMoved(true); }} />
                   )}
                 </PickCtx.Provider>
               </RegCtx.Provider>
             </PalCtx.Provider>
-          </Canvas>
+          </Canvas></div>
         )}
+        <span className="stage-tip" ref={tag} aria-hidden="true" />
         {canRotate && moved && (
           <button type="button" className="view-reset" onClick={() => { setResetKey(k => k + 1); setMoved(false); }}>Reset view</button>
         )}

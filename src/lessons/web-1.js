@@ -50,6 +50,13 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
     const pk = (at, end, f, t, cls, label) => ev.push({ at, end, pk: true, f, t, cls, label });
     const st = (at, k, v) => ev.push({ at, k, v });
     const go = 2 * r, ow = r / 2, oo = (r + ORIGIN) / 2; // connection setup, one way to the edge, one way to the origin
+    /* The app server is down: the request fails and the load ends there. */
+    const noServer = (t, msg) => {
+      ev.push({ at: t, end: t + 2 * oo, pk: true, f: 'br', t: 'app', cls: 'pk-x', label: 'no answer', drop: .9 });
+      st(t + 2 * oo, 'br', 'request failed');
+      ev.push({ at: t + 2 * oo, k: 'say', v: msg, bad: true });
+      m.end = t + 2 * oo + 400;
+    };
     st(0, 'br', 'connecting');
     st(go, 'br', 'requesting');
     const getJs = t0 => {
@@ -78,17 +85,22 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
       st(m.fcp, 'scr', 'shell'); st(m.fcp, 'br', 'fetching data');
       st(m.fcp, 'say', 'The app rendered a loading skeleton and only now asks the API for data: a second round trip that could not start earlier.');
       const q = m.fcp;
-      pk(q, q + oo, 'br', 'app', 'pk-r', 'GET /api');
-      st(q + oo, 'app', 'wait for API');
-      pk(q + oo, q + oo + a / 2, 'app', 'apis', 'pk-r', 'query');
-      pk(q + oo + a / 2, q + oo + a, 'apis', 'app', 'pk', 'rows');
-      st(q + oo + a + 5, 'app', 'idle');
-      const dd = q + 2 * oo + a + 5 + 4 / bw;
-      pk(q + oo + a + 5, dd, 'app', 'br', 'pk', 'JSON');
-      m.lcp = m.tti = dd + 30;
-      st(m.lcp, 'scr', 'live'); st(m.lcp, 'br', 'interactive');
-      st(m.lcp, 'say', 'Data arrived and the content renders, already interactive. The server only served files and JSON, but the user waited through three trips in a row.');
       m.cpu = 0;
+      if (o.down) {
+        noServer(q, 'The app itself came from the CDN, so a skeleton shows. The data has to come from the app server, which is down, so the skeleton never fills in.');
+        m.lcp = m.tti = Infinity;
+      } else {
+        pk(q, q + oo, 'br', 'app', 'pk-r', 'GET /api');
+        st(q + oo, 'app', 'wait for API');
+        pk(q + oo, q + oo + a / 2, 'app', 'apis', 'pk-r', 'query');
+        pk(q + oo + a / 2, q + oo + a, 'apis', 'app', 'pk', 'rows');
+        st(q + oo + a + 5, 'app', 'idle');
+        const dd = q + 2 * oo + a + 5 + 4 / bw;
+        pk(q + oo + a + 5, dd, 'app', 'br', 'pk', 'JSON');
+        m.lcp = m.tti = dd + 30;
+        st(m.lcp, 'scr', 'live'); st(m.lcp, 'br', 'interactive');
+        st(m.lcp, 'say', 'Data arrived and the content renders, already interactive. The server only served files and JSON, but the user waited through three trips in a row.');
+      }
     } else if (s === 'ssg') {
       pk(go, go + ow, 'br', 'cdn', 'pk-r', 'GET /');
       m.ttfb = go + 2 * ow + 5;
@@ -99,6 +111,10 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
       st(m.fcp, 'scr', 'content'); st(m.fcp, 'br', 'waiting for JS');
       st(m.fcp, 'say', () => `Content is visible early, but its data is as old as the last build (${fmtAge(o.age())}). Press Rebuild static pages to refresh it.`);
       hydrate(h, getJs(m.ttfb + 5), 'Hydration finished. Static pages suit content that is the same for every visitor and changes rarely.');
+      m.cpu = 0;
+    } else if (o.down) {
+      noServer(go, 'The app server builds this page on every request, and it is down. Not one byte arrives, so the screen stays blank.');
+      m.ttfb = m.fcp = m.lcp = m.tti = Infinity;
       m.cpu = 0;
     } else if (s === 'ssr') {
       pk(go, go + oo, 'br', 'app', 'pk-r', 'GET /');
@@ -146,7 +162,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
       m.cpu = 50;
     }
     ev.sort((x, y) => x.at - y.at);
-    return { ev, m, total: Math.max(m.tti, m.lcp) };
+    return { ev, m, total: m.end || Math.max(m.tti, m.lcp) };
   }
   const fmtAge = mins => (mins < 1 ? 'just now' : mins < 60 ? Math.floor(mins) + ' min ago' : (mins / 60).toFixed(1) + ' h ago');
 
@@ -161,13 +177,14 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
       mount(api) {
         const clk = Clock(), net = Net();
         const N = {
-          scr: { id: 'scr', label: 'Screen', x: 0, y: 0 }, br: { id: 'br', label: 'Browser', x: 0, y: 1 },
-          cdn: { id: 'cdn', label: 'CDN edge', x: .5, y: 0 }, app: { id: 'app', label: 'App server', x: .5, y: 1 },
-          bld: { id: 'bld', label: 'Build step', x: 1, y: 0 }, apis: { id: 'apis', label: 'API / DB', x: 1, y: 1 }
+          scr: { id: 'scr', label: 'Screen', x: 0, y: 0, click: true }, br: { id: 'br', label: 'Browser', x: 0, y: 1, click: true },
+          cdn: { id: 'cdn', label: 'CDN edge', x: .5, y: 0 }, app: { id: 'app', label: 'App server', x: .5, y: 1, click: true },
+          bld: { id: 'bld', label: 'Build step', x: 1, y: 0, click: true }, apis: { id: 'apis', label: 'API / DB', x: 1, y: 1, click: true }
         };
         const E = [['scr', 'br'], ['br', 'cdn'], ['br', 'app'], ['app', 'apis'], ['bld', 'cdn'], ['bld', 'apis']];
         let strat = 'csr', age = 150, building = false, bst = 'idle', P = null, all = {}, i = 0, p = 0, f = 1, state = {};
-        const o = { net: 'mob', js: 300, api: 400, age: () => age };
+        let clicks = 0, lostClicks = 0, tapped = null;
+        const o = { net: 'mob', js: 300, api: 400, down: false, age: () => age };
         const INTRO = {
           csr: 'CSR: the server sends an empty page; the browser downloads JavaScript, then fetches data, then renders.',
           ssr: 'SSR: the server fetches data and renders full HTML for every request, then the browser hydrates it.',
@@ -178,7 +195,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
           S('net', 'Network', [['fast', 'Fast broadband'], ['mob', '4G phone'], ['slow', 'Slow 3G']], 'mob') +
           R('js', 'JS bundle', 50, 800, 50, 300, ' KB') + R('api', 'API latency', 50, 1500, 50, 400, ' ms') +
           B('go', 'Reload page', true) + B('build', 'Rebuild static pages'), (k, v) => {
-          if (k === 'strat') { strat = v; start(); api.say(INTRO[v]); }
+          if (k === 'strat') { strat = v; clicks = lostClicks = 0; start(); api.say(INTRO[v]); }
           else if (k === 'net') { o.net = v; start(); }
           else if (k === 'js' || k === 'api') { o[k] = +v; start(); }
           else if (k === 'go') start();
@@ -192,7 +209,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
           state = { scr: 'blank', br: 'connecting', app: 'idle' };
         }
         function rebuild() {
-          if (building) return;
+          if (building) { api.say('A rebuild is already running. New files reach the CDN when it finishes.'); return; }
           building = true; bst = 'querying data';
           api.say('Rebuilding: the build step queries the API, renders every page to HTML and uploads the files to the CDN. Visitors see new data only after this finishes.');
           net.send(N.bld, N.apis, { dur: 700, cls: 'pk-g', label: 'query', done: () => {
@@ -208,18 +225,31 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             } }).keep = true;
           } }).keep = true;
         }
+        /* The reader clicks the page: it only answers if its JavaScript is attached. */
+        function clickPage() {
+          const ok = state.scr === 'live' || state.scr === 'shell-live';
+          clicks++; if (!ok) lostClicks++;
+          tapped = { ok, until: clk.t + 1300 };
+          api.say({
+            blank: 'The screen is still blank, so there is nothing to click.',
+            shell: 'Only a skeleton is on the screen. The click does nothing.',
+            content: 'You can read the page, but its JavaScript is not attached yet. The click is lost.',
+            'shell-live': 'The header already answers clicks. The rest of the page is still on its way.',
+            live: 'The page answers at once: its JavaScript is attached.'
+          }[state.scr], !ok);
+        }
         start();
         const subs = () => {
           N.scr.sub = SCR[state.scr][1];
           N.br.sub = state.br;
           N.cdn.sub = strat === 'ssg' ? 'HTML + JS files' : 'JS files';
-          N.app.sub = strat === 'ssg' ? 'not used' : strat === 'csr' && state.app === 'idle' ? 'JSON API only' : state.app;
-          N.app.cls = strat === 'ssg' ? 'soft' : state.app !== 'idle' ? 'hot' : '';
+          N.app.sub = o.down ? (strat === 'ssg' ? 'down, not needed' : 'down') : strat === 'ssg' ? 'not used' : strat === 'csr' && state.app === 'idle' ? 'JSON API only' : state.app;
+          N.app.cls = o.down ? 'down' : strat === 'ssg' ? 'soft' : state.app !== 'idle' ? 'hot' : '';
           N.bld.sub = building ? bst : 'built ' + fmtAge(age);
           N.bld.cls = building ? 'hot' : strat === 'ssg' ? '' : 'soft';
           N.apis.sub = o.api + ' ms each';
         };
-        const eCls = (a, b) => (hotEdge(net, a, b) ? 'hot' : a === 'bld' ? 'dash' : '');
+        const eCls = (a, b) => (hotEdge(net, a, b) ? 'hot' : a === 'br' && b === 'app' && o.down ? 'cut' : a === 'bld' ? 'dash' : '');
         const clockTxt = () => 't = ' + fmt(Math.min(p, P.total));
         return {
           tick(dt) {
@@ -228,11 +258,31 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             const L = P.ev;
             while (i < L.length && L[i].at <= p) {
               const e = L[i++];
-              if (e.pk) net.send(N[e.f], N[e.t], { dur: Math.max(300, (e.end - e.at) * f), cls: e.cls, label: e.label });
-              else if (e.k === 'say') api.say(typeof e.v === 'function' ? e.v() : e.v);
+              if (e.pk) net.send(N[e.f], N[e.t], { dur: Math.max(300, (e.end - e.at) * f), cls: e.cls, label: e.label, drop: e.drop });
+              else if (e.k === 'say') api.say(typeof e.v === 'function' ? e.v() : e.v, !!e.bad);
               else state[e.k] = e.v;
             }
             if (p > P.total + 2600 / f) start();
+          },
+          hands: () => [
+            { id: 'scr', do: state.scr === 'blank' ? 'Click the blank screen' : 'Click the page' },
+            { id: 'br', do: 'Reload the page' },
+            { id: 'app', do: o.down ? 'Start the app server' : 'Take the app server down' },
+            { id: 'apis', do: o.api >= 1000 ? 'Make the API fast' : 'Make the API slow' },
+            { id: 'bld', do: 'Rebuild the static pages' }
+          ],
+          click(id) {
+            if (id === 'scr') clickPage();
+            if (id === 'br') { start(); api.say('The page loads again from the start.'); }
+            if (id === 'bld') rebuild();
+            if (id === 'apis') {
+              o.api = o.api >= 1000 ? 400 : 1500; api.set('api', o.api); start();
+              api.say(strat === 'ssg' ? `The API now takes ${o.api} ms. A static page does not ask it for anything, so this load does not change.` : `The API now takes ${o.api} ms to answer. Compare when the content shows under each strategy.`, o.api > 1000);
+            }
+            if (id === 'app') {
+              o.down = !o.down; start();
+              api.say(!o.down ? 'The app server is running again.' : strat === 'ssg' ? 'The app server is down, and nobody notices: the CDN has the finished page.' : 'The app server is down. The page loads again: see how far it gets.', o.down);
+            }
           },
           scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD);
@@ -240,7 +290,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             const items = E.map(([a, b]) => edge3(N[a], N[b], eCls(a, b)));
             Object.values(N).forEach(n => {
               const it = node3(n, P3, w);
-              if (n.id === 'scr') { it.c = SCR[state.scr][0]; it.glow = state.scr === 'live' || state.scr === 'shell-live'; }
+              if (n.id === 'scr') { it.c = SCR[state.scr][0]; it.glow = state.scr === 'live' || state.scr === 'shell-live'; if (tapped && tapped.until > clk.t) Object.assign(it, { top: tapped.ok ? 'it answers' : 'no reaction', topc: tapped.ok ? 'slate' : 'red', topy: 1.35, ts: 0.28 }); }
               items.push(it);
             });
             const a = P3(N.scr), b = P3(N.br);
@@ -256,7 +306,8 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             Object.values(N).forEach(n => {
               if (n.id !== 'scr') { out += box(n, Pm(n), w); return; }
               const c = Pm(n), col = SCR[state.scr][0], lit = col !== 'dim', fill = lit ? `var(--${col})` : 'var(--panel2)';
-              out += `<g class="nd" data-id="scr"><rect x="${f1(c.x - w / 2)}" y="${f1(c.y - 25)}" width="${f1(w)}" height="50" rx="8" style="fill:${fill};stroke:${lit ? fill : 'var(--line)'}"/>` +
+              if (tapped && tapped.until > clk.t) out += T(c.x + w / 2 + 6, c.y - 14, tapped.ok ? 'it answers' : 'no reaction', 'pl halo', 'start', tapped.ok ? '' : 'fill:var(--red)');
+              out += `<g class="nd" data-id="scr" data-click="1"><rect x="${f1(c.x - w / 2)}" y="${f1(c.y - 25)}" width="${f1(w)}" height="50" rx="8" style="fill:${fill};stroke:${lit ? fill : 'var(--line)'}"/>` +
                 T(c.x, c.y - 3, n.label, 'nl' + (lit ? ' on' : '')) + T(c.x, c.y + 15, n.sub, 'ns', 'middle', lit ? 'fill:var(--on)' : '') + '</g>';
             });
             const a = Pm(N.scr), b = Pm(N.br);
@@ -264,14 +315,14 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, nw3, map3, node3, edge3, 
             return out + net.draw(Pm);
           },
           stats() {
-            const m = P.m, at = (t, r) => (p >= t ? [fmt(t), r] : ['...', '']);
+            const m = P.m, at = (t, r) => (p >= t ? [fmt(t), r] : isFinite(t) || p < P.total ? ['...', ''] : ['never', 'poor']);
             const k1 = at(m.ttfb, rate(m.ttfb, 800, 1800)), k2 = at(m.fcp, rate(m.fcp, 1800, 3000)), k3 = at(m.lcp, rate(m.lcp, 2500, 4000)), k4 = at(m.tti, '');
             const t1 = m.fcp, t2 = m.lcp, t3 = m.tti, tot = P.total * 1.06;
             const firstSeg = strat === 'csr' || strat === 'stream' ? 'var(--gold)' : 'var(--slate)';
             const strip = lanes([
               ['Screen', [[t1, t2, firstSeg, strat === 'csr' || strat === 'stream' ? 1 : .45], [t2, t3, 'var(--slate)', .45], [t3, tot, 'var(--slate)', 1]]]
             ], tot, Math.min(p, tot), [[m.fcp, 'FCP', 'var(--gold)'], [m.tti, 'ready', 'var(--slate)']]);
-            return `<div class="kpis">${vk('TTFB', k1[0], k1[1])}${vk('FCP', k2[0], k2[1])}${vk('LCP', k3[0], k3[1])}${kpi('Interactive', k4[0])}${kpi('Server render', m.cpu ? m.cpu + ' ms/view' : 'none')}${kpi('Data', strat === 'ssg' ? 'from build' : 'fresh')}</div>
+            return `<div class="kpis">${vk('TTFB', k1[0], k1[1])}${vk('FCP', k2[0], k2[1])}${vk('LCP', k3[0], k3[1])}${kpi('Interactive', k4[0])}${kpi('Server render', m.cpu ? m.cpu + ' ms/view' : 'none')}${kpi('Data', strat === 'ssg' ? 'from build' : o.down ? 'none' : 'fresh')}${clicks ? kpi('Your clicks lost', `${lostClicks} of ${clicks}`, lostClicks ? 'bad' : 'good') : ''}</div>
               <h3>What the user sees</h3>${strip}
               <p class="note">Gold: skeleton only. Pale blue: content you cannot click yet. Solid blue: interactive.</p>
               <h3>All four with these settings</h3><ol class="hops">${Object.keys(STRAT).map(s => `<li${s === strat ? ' style="font-weight:600"' : ''}><span>${STRAT[s]}</span><b>LCP ${fmt(all[s].lcp)}, ready ${fmt(all[s].tti)}</b></li>`).join('')}</ol>
@@ -349,7 +400,7 @@ export function handle(req, res) {
      ===================================================================== */
   function planPaint(o) {
     const k = o.net === 'slow' ? 2.5 : 1;
-    const ttfb = 300 * k, htmlEnd = 600 * k;
+    const ttfb = 300 * k + (o.busy ? 1500 : 0), htmlEnd = ttfb + 300 * k;
     const at = x => ttfb + (htmlEnd - ttfb) * x;          // when the bytes at position x of the HTML have arrived
     const M = { k, ttfb, htmlEnd };
     // Stylesheet
@@ -398,7 +449,7 @@ export function handle(req, res) {
       return { n: n + 1, t: c, delay, proc, pres, total: delay + proc + pres, during: tk ? tk.label : '' };
     });
     M.clicks.forEach(c => {
-      M.tasks.push({ s: c.t + c.delay, e: c.t + c.delay + c.proc, label: 'click handler', split: o.yld, click: true });
+      M.tasks.push({ s: c.t + c.delay, e: c.t + c.delay + c.proc, label: 'click handler', split: o.yld, click: true, c });
       if (o.yld && o.work > 40) M.tasks.push({ s: c.t + c.total, e: c.t + c.total + (o.work - 40), label: 'rest of the work, in chunks', split: true, click: true });
     });
     M.total = c3 + M.clicks[2].total + 500;
@@ -425,13 +476,13 @@ export function handle(req, res) {
       mount(api) {
         const net = Net();
         const N = {
-          srv: { id: 'srv', label: 'Server', x: 0, y: .5 }, par: { id: 'par', label: 'Parser', x: .33, y: 0 },
-          css: { id: 'css', label: 'CSSOM', x: .33, y: .5 }, main: { id: 'main', label: 'Main thread', x: .33, y: 1 },
-          rnd: { id: 'rnd', label: 'Render', x: .66, y: .25 }, usr: { id: 'usr', label: 'User', x: .66, y: 1 }
+          srv: { id: 'srv', label: 'Server', x: 0, y: .5, click: true }, par: { id: 'par', label: 'Parser', x: .33, y: 0, click: true },
+          css: { id: 'css', label: 'CSSOM', x: .33, y: .5 }, main: { id: 'main', label: 'Main thread', x: .33, y: 1, click: true },
+          rnd: { id: 'rnd', label: 'Render', x: .66, y: .25 }, usr: { id: 'usr', label: 'User', x: .66, y: 1, click: true }
         };
         const SC = { id: 'scr', x: 1, y: .5 };
         const E = [['srv', 'par'], ['srv', 'css'], ['srv', 'main'], ['par', 'rnd'], ['css', 'rnd'], ['main', 'rnd'], ['usr', 'main']];
-        const o = { net: 'fast', script: 'block', css: 'block', font: 'block', hero: 'img', dims: false, third: true, work: 250, yld: false };
+        const o = { net: 'fast', script: 'block', css: 'block', font: 'block', hero: 'img', dims: false, third: true, work: 250, yld: false, busy: false };
         let M = null, ev = [], i = 0, p = 0, f = 2;
         api.controls(
           S('script', 'Script in head', [['block', 'Plain script (blocks parser)'], ['defer', 'defer'], ['async', 'async']], 'block') +
@@ -441,23 +492,52 @@ export function handle(req, res) {
           S('net', 'Connection', [['fast', 'Fast 4G'], ['slow', 'Slow 4G']], 'fast') +
           C('dims', 'Image has width and height', false) + C('third', 'Third-party tag (450 ms task)', true) +
           R('work', 'Click handler work', 20, 600, 10, 250, ' ms') + C('yld', 'Yield to the browser (split long tasks)', false) +
-          B('go', 'Reload page', true), (k, v) => {
-            if (k === 'go') { start(); return; }
-            o[k] = k === 'work' ? +v : v;
-            start();
-            const T2 = {
-              script: { block: 'A plain script in the head stops the parser until it has downloaded and run. Nothing below it can be painted.', defer: 'defer: the script downloads in parallel and runs after parsing, in order. The page paints without waiting for it.', async: 'async: downloads in parallel and runs as soon as it arrives, in no fixed order. Fine for independent scripts such as analytics.' }[o.script],
-              css: o.css === 'inline' ? 'The CSS for the first screen is inlined in the HTML, so the first frame does not wait for a stylesheet download.' : 'Stylesheets block rendering: the browser will not paint until the CSSOM is ready.',
-              font: { block: 'font-display: block hides text for up to 3 s while the web font loads.', swap: 'font-display: swap shows fallback text at once and swaps when the font arrives, which can shift the layout.', optional: 'font-display: optional uses the web font only if it arrives almost immediately; otherwise this view keeps the fallback. No swap, no shift.' }[o.font],
-              hero: { img: 'An img tag is found early by the preload scanner, even while the parser is blocked.', bg: 'A CSS background image is only discovered after the CSS is parsed and the element is styled, so it starts late.', preload: 'A preload with high fetch priority starts the hero download first, ahead of less important files.' }[o.hero],
-              dims: o.dims ? 'Width and height (or aspect-ratio) let the browser reserve the image box before the image arrives.' : 'Without a size, the image box is 0 px tall until the file arrives, then everything below it jumps.',
-              third: o.third ? 'A third-party tag runs one 450 ms task. You cannot split code you do not own; load it later or move it off the main thread.' : 'Third-party tag removed.',
-              work: `Each click now runs ${o.work} ms of handler code before the browser can paint.`,
-              yld: o.yld ? 'The handler updates the screen, then yields; the rest runs in small chunks. app.js also yields every 50 ms.' : 'No yielding: each task runs to the end before input can be handled.',
-              net: o.net === 'slow' ? 'Slow 4G: network times are 2.5 times longer. CPU work stays the same.' : 'Fast 4G.'
-            }[k];
-            if (T2) api.say(T2);
+          B('go', 'Reload page', true), change);
+        function change(k, v) {
+          if (k === 'go') { start(); return; }
+          o[k] = k === 'work' ? +v : v;
+          start();
+          const T2 = {
+            script: { block: 'A plain script in the head stops the parser until it has downloaded and run. Nothing below it can be painted.', defer: 'defer: the script downloads in parallel and runs after parsing, in order. The page paints without waiting for it.', async: 'async: downloads in parallel and runs as soon as it arrives, in no fixed order. Fine for independent scripts such as analytics.' }[o.script],
+            css: o.css === 'inline' ? 'The CSS for the first screen is inlined in the HTML, so the first frame does not wait for a stylesheet download.' : 'Stylesheets block rendering: the browser will not paint until the CSSOM is ready.',
+            font: { block: 'font-display: block hides text for up to 3 s while the web font loads.', swap: 'font-display: swap shows fallback text at once and swaps when the font arrives, which can shift the layout.', optional: 'font-display: optional uses the web font only if it arrives almost immediately; otherwise this view keeps the fallback. No swap, no shift.' }[o.font],
+            hero: { img: 'An img tag is found early by the preload scanner, even while the parser is blocked.', bg: 'A CSS background image is only discovered after the CSS is parsed and the element is styled, so it starts late.', preload: 'A preload with high fetch priority starts the hero download first, ahead of less important files.' }[o.hero],
+            dims: o.dims ? 'Width and height (or aspect-ratio) let the browser reserve the image box before the image arrives.' : 'Without a size, the image box is 0 px tall until the file arrives, then everything below it jumps.',
+            third: o.third ? 'A third-party tag runs one 450 ms task. You cannot split code you do not own; load it later or move it off the main thread.' : 'Third-party tag removed.',
+            work: `Each click now runs ${o.work} ms of handler code before the browser can paint.`,
+            yld: o.yld ? 'The handler updates the screen, then yields; the rest runs in small chunks. app.js also yields every 50 ms.' : 'No yielding: each task runs to the end before input can be handled.',
+            net: o.net === 'slow' ? 'Slow 4G: network times are 2.5 times longer. CPU work stays the same.' : 'Fast 4G.'
+          }[k];
+          if (T2) api.say(T2);
+        }
+        /* A tap on the stage that stands for a control: move the control too. */
+        const flip = (k, v) => { api.set(k, v); change(k, v); };
+        /* The reader clicks the page now. The main thread runs one task at a time: the click waits for the
+           one in progress, and its own handler pushes back whatever was due next. */
+        function userClick() {
+          if (p < M.fcp) { api.say('Nothing is on the screen yet, so there is nothing to click.', true); return; }
+          if (M.clicks.filter(c => c.mine && !c.said).length >= 5) { api.say('Five of your clicks are already waiting. The main thread answers them one at a time.', true); return; }
+          const t = p + 200, passed = new Set();
+          let at = t, during = '';
+          for (let k; (k = M.tasks.find(q => !passed.has(q) && q.s <= at && q.e > at));) {
+            passed.add(k); during = during || k.label;
+            at = k.split ? Math.min(k.e, k.s + (Math.floor((at - k.s) / 50) + 1) * 50) : k.e;
+          }
+          const proc = o.yld ? Math.min(o.work, 40) : o.work, pres = 24;
+          const c = { t, delay: at - t, proc, pres, total: at - t + proc + pres, during, mine: true };
+          let end = at + proc;
+          M.tasks.filter(q => q.s >= at && (!q.split || q.c)).sort((x, y) => x.s - y.s).forEach(q => {
+            const d = end - q.s;
+            if (d > 0) { q.s += d; q.e += d; if (q.c) { q.c.delay += d; q.c.total += d; q.c.during = q.c.during || 'click handler'; } }
+            end = Math.max(end, q.e);
           });
+          M.tasks.push({ s: at, e: at + proc, label: 'click handler', split: o.yld, click: true, c });
+          if (o.yld && o.work > 40) M.tasks.push({ s: t + c.total, e: t + c.total + (o.work - 40), label: 'rest of the work, in chunks', split: true, click: true });
+          M.clicks.push(c);
+          M.clicks.sort((x, y) => x.t - y.t);
+          M.clicks.forEach(x => (M.total = Math.max(M.total, x.t + x.total + 500)));
+          api.say(at - t > 1 ? `You click while the main thread is busy with ${during === 'click handler' ? 'an earlier click' : during}, so your click has to wait.` : 'You click. The main thread is free, so your handler starts at once.', at - t > 50);
+        }
         function start() {
           M = planPaint(o);
           ev = []; i = 0; p = 0; f = clamp(10000 / M.total, 1, 4);
@@ -472,22 +552,32 @@ export function handle(req, res) {
           pk(M.fontReq, M.fontReq + 60 * k, 'css', 'srv', 'pk-r', 'GET font'); pk(M.fontReq + 60 * k, M.fontDone, 'srv', 'rnd', 'pk', 'font.woff2');
           const tp = M.tasks.find(t => t.label === 'third-party tag');
           if (tp) pk(tp.s - 300, tp.s, 'srv', 'main', 'pk', 'tag.js');
-          M.clicks.forEach(c => { pk(c.t - 200, c.t, 'usr', 'main', 'pk-g', 'click'); pk(c.t + c.delay + c.proc, c.t + c.total, 'main', 'rnd', 'pk-g', 'paint'); });
           ev.sort((x, y) => x.at - y.at);
           M.says = [
             [M.fcp, () => `First contentful paint at ${fmt(M.fcp)}.${o.font === 'block' && M.fontDone > M.fcpBase ? ' Text stayed invisible until the font arrived.' : ''}`],
             [M.lcp, () => `The hero image painted at ${fmt(M.lcp)}: that is the LCP, the largest element in the viewport.`],
-            ...M.shifts.map(s => [s.t, () => `Layout shift of ${s.v.toFixed(2)}: the ${s.why}.`, true]),
-            ...M.clicks.map(c => [c.t + c.total, () => `Click ${c.n}: waited ${Math.round(c.delay)} ms${c.during ? ' behind ' + c.during : ''}, ran ${c.proc} ms, painted ${c.pres} ms later. ${Math.round(c.total)} ms in total.`, c.total > 200])
+            ...M.shifts.map(s => [s.t, () => `Layout shift of ${s.v.toFixed(2)}: the ${s.why}.`, true])
           ].sort((x, y) => x[0] - y[0]);
           M.si = 0;
+        }
+        /* Clicks can be added and pushed back while the page runs, so their packets are sent as they fall due. */
+        const send = (a, b, d, label) => net.send(N[a], N[b], { dur: Math.max(300, d * f), cls: 'pk-g', label });
+        function playClicks() {
+          for (const c of M.clicks) {
+            if (!c.sent && p >= c.t - 200) { c.sent = true; send('usr', 'main', 200, 'click'); }
+            if (!c.painted && p >= c.t + c.delay + c.proc) { c.painted = true; send('main', 'rnd', c.pres, 'paint'); }
+            if (!c.said && p >= c.t + c.total) {
+              c.said = true;
+              api.say(`${c.mine ? 'Your click' : 'Click ' + c.n}: waited ${Math.round(c.delay)} ms${c.during ? ' behind ' + c.during : ''}, ran ${c.proc} ms, painted ${c.pres} ms later. ${Math.round(c.total)} ms in total.`, c.total > 200);
+            }
+          }
         }
         start();
         const taskAt = t => M.tasks.find(q => q.s <= t && q.e > t);
         const parsedPos = t => { let x = 0; for (let s = 0; s <= 100; s++) if (M.Tp(s / 100) <= t) x = s; return x; };
         const subs = () => {
           const pp = parsedPos(p), paused = M.pausePos < 1 && p >= M.Tp(M.pausePos) - 2 && p < M.execEnd;
-          N.srv.sub = 'TTFB ' + fmt(M.ttfb);
+          N.srv.sub = (o.busy ? 'slow, ' : '') + 'TTFB ' + fmt(M.ttfb); N.srv.cls = o.busy ? 'hot' : '';
           N.par.sub = p < M.ttfb ? 'waiting for HTML' : paused ? 'paused by script' : pp >= 100 ? 'DOM complete' : `DOM ${pp}%`;
           N.par.cls = paused ? 'hot' : '';
           N.css.sub = o.css === 'inline' ? (p < M.cssom ? 'parsing inline CSS' : 'ready (inlined)') : p < M.cssReq ? 'not requested' : p < M.cssom ? 'blocks rendering' : 'ready';
@@ -499,7 +589,7 @@ export function handle(req, res) {
           N.rnd.sub = p < M.fcpBase ? (p < M.cssom ? 'waiting for CSSOM' : 'waiting for DOM') : frames.length ? frames[frames.length - 1][1] : 'style, layout, paint';
           N.rnd.cls = frames.length ? 'hot' : '';
           const done = M.clicks.filter(c => c.t <= p).length;
-          N.usr.sub = done ? `click ${done} of 3` : 'about to click';
+          N.usr.sub = done ? `${done} click${done > 1 ? 's' : ''} so far` : 'about to click';
         };
         /* What the mock screen shows at page time p. */
         const view = () => {
@@ -516,7 +606,25 @@ export function handle(req, res) {
             p += dt / f;
             while (i < ev.length && ev[i].at <= p) { const e = ev[i++]; net.send(N[e.a], N[e.b], { dur: Math.max(300, (e.end - e.at) * f), cls: e.cls, label: e.label }); }
             while (M.si < M.says.length && M.says[M.si][0] <= p) { const s = M.says[M.si++]; api.say(s[1](), !!s[2]); }
+            playClicks();
             if (p > M.total + 2000 / f) start();
+          },
+          hands: () => [
+            { id: 'usr', do: p < M.fcp ? 'Click the blank page' : 'Click the page' },
+            { id: 'par', do: o.script === 'block' ? 'Defer the script' : 'Let the script block' },
+            { id: 'scr', do: o.dims ? 'Drop the image size' : 'Give the image a size' },
+            { id: 'main', do: o.third ? 'Remove the third-party tag' : 'Add a third-party tag' },
+            { id: 'srv', do: o.busy ? 'Make the server fast' : 'Make the server slow' }
+          ],
+          click(id) {
+            if (id === 'usr') userClick();
+            if (id === 'par') flip('script', o.script === 'block' ? 'defer' : 'block');
+            if (id === 'scr') flip('dims', !o.dims);
+            if (id === 'main') flip('third', !o.third);
+            if (id === 'srv') {
+              o.busy = !o.busy; start();
+              api.say(o.busy ? 'The server now needs 1.5 s longer for the first byte. Everything after it is late too, so no fix in the page can win that time back.' : 'The server answers quickly again.', o.busy);
+            }
           },
           scene(W, DD) {
             const w = nw3(W), sw = w * 1.3, P3 = map3(W, DD, { r: (sw - w) / 2 });
@@ -531,7 +639,7 @@ export function handle(req, res) {
             // The mock screen
             const c = P3(SC), x = c[0], sd = DD - 1.5, z0 = c[2] - sd / 2, iw = sw - 0.36, v = view();
             items.push({ t: 'link', k: 'e-rnd-scr', from: 'n-rnd', to: 'n-scr', ya: 0.06, yb: 0.06, c: 'line', w: 2.2 });
-            items.push({ t: 'block', k: 'n-scr', p: [x, 0, c[2]], s: [sw, 0.08, sd], c: 'panel', noPop: true });
+            items.push({ t: 'block', k: 'n-scr', p: [x, 0, c[2]], s: [sw, 0.08, sd], c: 'panel', noPop: true, pick: true, pid: 'scr' });
             items.push({ t: 'text', k: 'scr-l', p: [x, 0.02, z0 - 0.3], text: v.painted ? 'Screen' : 'Screen: blank', size: 0.24, c: 'muted', flat: true });
             const y = 0.08, txt = v.shift || v.fshift ? 'red' : v.web ? 'ink' : 'def';
             if (v.painted) items.push({ t: 'block', k: 'sc-hd', p: [x, y, z0 + 0.42], s: [iw, 0.1, 0.46], c: 'slate', plain: true });
@@ -555,7 +663,7 @@ export function handle(req, res) {
             if (pr >= 0) { const q = Pm(N.main); out += `<rect class="prog-tr" x="${f1(q.x - w / 2 + 8)}" y="${f1(q.y + 19)}" width="${f1(w - 16)}" height="4" rx="2"/><rect class="${N.main.cls ? 'prog-fill' : 'f-act'}" x="${f1(q.x - w / 2 + 8)}" y="${f1(q.y + 19)}" width="${f1((w - 16) * pr)}" height="4" rx="2"/>`; }
             const top = 26, hgt = H - 44, x0 = c.x - sw / 2, iw = sw - 20, ix = x0 + 10, u = hgt / 6;
             const tcls = v.shift || v.fshift ? 'f-cmp' : v.web ? 'f-piv' : 'f-def';
-            out += `<rect class="panel" x="${f1(x0)}" y="${top}" width="${f1(sw)}" height="${f1(hgt)}" rx="10"/>` + T(c.x, top - 8, v.painted ? 'Screen' : 'Screen: blank', 'mut');
+            out += `<g data-id="scr"><rect class="panel" x="${f1(x0)}" y="${top}" width="${f1(sw)}" height="${f1(hgt)}" rx="10"/>` + T(c.x, top - 8, v.painted ? 'Screen' : 'Screen: blank', 'mut');
             if (v.painted) out += `<rect class="f-done" x="${f1(ix)}" y="${f1(top + 10)}" width="${f1(iw)}" height="${f1(u * 0.4)}" rx="4"/>`;
             if (v.text) out += `<rect class="${tcls}" x="${f1(ix)}" y="${f1(top + 18 + u * 0.45)}" width="${f1(iw * 0.7)}" height="9" rx="3"/>`;
             const hy = top + 34 + u * 0.55, hh = u * 1.9;
@@ -564,7 +672,7 @@ export function handle(req, res) {
             const py = hy + (v.space ? hh + 12 : 4);
             if (v.para) [1, 0.94, 1, 0.58].forEach((fw, n) => (out += `<rect class="${tcls}" x="${f1(ix)}" y="${f1(py + n * 16)}" width="${f1(iw * fw)}" height="8" rx="3"/>`));
             if (v.shift) out += T(c.x, py + 82, 'layout shift', 'pl halo', 'middle', 'fill:var(--red)');
-            return out + net.draw(Pm);
+            return out + '</g>' + net.draw(Pm);
           },
           stats() {
             const cls = clsAt(M.shifts, p), seen = M.clicks.filter(c => c.t + c.total <= p), inp = seen.length ? Math.max(...seen.map(c => c.total)) : null;
@@ -576,7 +684,7 @@ export function handle(req, res) {
             ], M.total, p, [[M.fcp, 'FCP', 'var(--slate)'], [M.lcp, 'LCP', 'var(--gold)']]);
             return `<div class="kpis">${vk('LCP', lcpV, p >= M.lcp ? rate(M.lcp, 2500, 4000) : '')}${vk('CLS', cls.toFixed(2), p >= M.fcpBase ? rate(cls, 0.1, 0.25) : '')}${vk('INP', inp == null ? 'no clicks yet' : fmt(inp), inp == null ? '' : rate(inp, 200, 500))}${vk('FCP', fcpV, p >= M.fcp ? rate(M.fcp, 1800, 3000) : '')}</div>
               <h3>Network and main thread</h3>${tl}
-              <ol class="hops">${M.clicks.map(c => `<li><span>Click ${c.n}${c.t + c.total <= p ? ': wait ' + Math.round(c.delay) + ' + run ' + c.proc + ' + paint ' + c.pres : ''}</span><b>${c.t + c.total <= p ? fmt(c.total) : '...'}</b></li>`).join('')}</ol>
+              <ol class="hops">${M.clicks.slice(-5).map(c => `<li><span>${c.mine ? 'Your click' : 'Click ' + c.n}${c.t + c.total <= p ? ': wait ' + Math.round(c.delay) + ' + run ' + c.proc + ' + paint ' + c.pres : ''}</span><b>${c.t + c.total <= p ? fmt(c.total) : '...'}</b></li>`).join('')}</ol>
               <p class="note">Good / poor at the 75th percentile of real visits: LCP 2.5 s / 4 s, INP 200 ms / 500 ms, CLS 0.1 / 0.25. Red main-thread blocks are long tasks (over 50 ms) that delay input.</p>`;
           }
         };
@@ -663,7 +771,7 @@ button.addEventListener('click', async () => {
 
   /* Simulates one page load over a single multiplexed connection: requests share the bandwidth,
      scripts run one after another on the main thread, and the user opens Settings afterwards. */
-  function simLoad(o, visit) {
+  function simLoad(o, visit, cuts = []) { // cuts: [{ a, b }], times when the line to the CDN is down
     const { rtt: r, bw } = NET3[o.net], ratio = { none: 1, gzip: 0.32, br: 0.26 }[o.comp];
     const F = files3(o), repeat = visit !== 'first', deploy = visit === 'deploy';
     const reqs = [], byId = {}, execs = [], pend = [];
@@ -681,6 +789,7 @@ button.addEventListener('click', async () => {
       else kind = changed ? 'stale' : 'hit';
       const size = kind === 'net' ? f.raw * (f.cz ? ratio : 1) : kind === '304' ? 0.3 : 0;
       const q = { ...f, name: fname(f, o, deploy), kind, size, disc: at, nav: !!nav, left: size, fb: kind === 'hit' || kind === 'stale' ? at + 2 : at + r + (id === 'html' ? 20 : 4), end: kind === 'hit' || kind === 'stale' ? at + 4 : null };
+      if (q.end == null) cuts.forEach(c => { if (at < c.b && q.fb > c.a) q.fb = Math.max(q.fb, c.b + r); }); // asked again once the line is back
       reqs.push(q); byId[id] = q;
     };
     let t = 0, mt = 0, xi = 0, ready = null, navStart = null, navEnd = null;
@@ -698,7 +807,7 @@ button.addEventListener('click', async () => {
     for (let guard = 0; guard < 200000; guard++) {
       // finish downloads
       const active = reqs.filter(q => q.end == null && t >= q.fb);
-      const share = active.length ? bw * 2 / active.length : 0;
+      const share = active.length && !cuts.some(c => t >= c.a && t < c.b) ? bw * 2 / active.length : 0;
       active.forEach(q => { q.left -= share; if (q.left <= 0) { q.end = t; } });
       reqs.forEach(q => { if (q.end != null && q.end <= t && !fired.has(q.id)) { fired.add(q.id); onDone(q); } });
       // pending discoveries (dynamic imports, navigation)
@@ -739,49 +848,91 @@ button.addEventListener('click', async () => {
       legend: [['var(--red)', 'Request'], ['var(--slate)', 'Bytes from the network'], ['var(--gold)', 'Served from the browser cache']],
       mount(api) {
         const net = Net();
-        const N = { cdn: { id: 'cdn', label: 'CDN edge', x: 0, y: 0 }, br: { id: 'br', label: 'Browser', x: 0, y: .5 }, hc: { id: 'hc', label: 'Cache', x: 0, y: 1 } };
+        const N = { cdn: { id: 'cdn', label: 'CDN edge', x: 0, y: 0, click: true }, br: { id: 'br', label: 'Browser', x: 0, y: .5, click: true }, hc: { id: 'hc', label: 'Cache', x: 0, y: 1, click: true } };
         const o = { bund: 'one', comp: 'none', net: 'mob', cache: 'hash', pre: false };
-        let visit = 'first', L = null, cmp = {}, ev = [], i = 0, p = 0, f = 1;
+        let visit = 'first', L = null, cmp = {}, ev = [], i = 0, p = 0, f = 1, cuts = [];
         api.controls(
           S('bund', 'JavaScript', [['one', 'One big bundle'], ['split', 'Split chunks, all loaded'], ['lazy', 'Split + lazy routes']], 'one') +
           S('comp', 'Compression', [['none', 'None'], ['gzip', 'gzip'], ['br', 'Brotli']], 'none') +
           S('net', 'Network', [['fast', 'Fast broadband'], ['mob', '4G phone'], ['slow', 'Slow 3G']], 'mob') +
           S('cache', 'Caching', [['hash', 'Hashed names, cache 1 year'], ['reval', 'Plain names, revalidate always'], ['short', 'Plain names, cache 10 min']], 'hash') +
           S('visit', 'Visit', [['first', 'First visit'], ['repeat', 'Repeat visit'], ['deploy', 'Repeat after a deploy']], 'first') +
-          C('pre', 'Preload font and route chunk', false) + B('go', 'Reload page', true), (k, v) => {
-            if (k === 'visit') visit = v; else if (k !== 'go') o[k] = v;
-            start();
-            const msg = {
-              bund: { one: 'One bundle: a single request, but every change to any code invalidates the whole file.', split: 'Split chunks: vendor code, app code and each route in its own file. The same bytes, more requests, much better caching.', lazy: 'Lazy routes: only the code for the current page loads; Settings and Admin are fetched when the user goes there.' }[o.bund],
-              comp: { none: 'No compression: text files travel at full size.', gzip: 'gzip shrinks JavaScript, CSS and HTML to roughly a third. Images and fonts are already compressed.', br: 'Brotli is typically 15 to 20 percent smaller than gzip for text. Precompress at build time and serve with Content-Encoding: br.' }[o.comp],
-              cache: { hash: 'Hashed names: a file\'s URL changes whenever its content does, so it can be cached for a year as immutable. Only the HTML is revalidated.', reval: 'Plain names with no-cache: every repeat visit asks about every file. Unchanged files answer 304 Not Modified, but each question costs a round trip.', short: 'Plain names cached for 10 minutes: repeat visits are fast, but after a deploy the browser can mix new HTML with old JavaScript.' }[o.cache],
-              visit: { first: 'First visit: the cache is empty, so everything comes over the network.', repeat: 'Repeat visit: the HTTP cache already holds the files from the first visit.', deploy: 'Repeat visit after a deploy that changed only the app code.' }[visit],
-              pre: o.pre ? 'Preload: the HTML tells the browser about the font and the route chunk up front, so they no longer wait for CSS or app.js.' : 'No preload: the font waits for the CSS, and a lazy route chunk waits for app.js to run.',
-              net: { fast: 'Fast broadband: 30 ms round trips, about 50 Mbps.', mob: '4G phone: 100 ms round trips, about 10 Mbps.', slow: 'Slow 3G: 400 ms round trips, about 400 kbps. Bytes dominate everything.' }[o.net]
-            }[k];
-            if (msg) api.say(msg);
-          });
+          C('pre', 'Preload font and route chunk', false) + B('go', 'Reload page', true), change);
+        function change(k, v) {
+          if (k === 'visit') visit = v; else if (k !== 'go') o[k] = v;
+          start();
+          const msg = {
+            bund: { one: 'One bundle: a single request, but every change to any code invalidates the whole file.', split: 'Split chunks: vendor code, app code and each route in its own file. The same bytes, more requests, much better caching.', lazy: 'Lazy routes: only the code for the current page loads; Settings and Admin are fetched when the user goes there.' }[o.bund],
+            comp: { none: 'No compression: text files travel at full size.', gzip: 'gzip shrinks JavaScript, CSS and HTML to roughly a third. Images and fonts are already compressed.', br: 'Brotli is typically 15 to 20 percent smaller than gzip for text. Precompress at build time and serve with Content-Encoding: br.' }[o.comp],
+            cache: { hash: 'Hashed names: a file\'s URL changes whenever its content does, so it can be cached for a year as immutable. Only the HTML is revalidated.', reval: 'Plain names with no-cache: every repeat visit asks about every file. Unchanged files answer 304 Not Modified, but each question costs a round trip.', short: 'Plain names cached for 10 minutes: repeat visits are fast, but after a deploy the browser can mix new HTML with old JavaScript.' }[o.cache],
+            visit: { first: 'First visit: the cache is empty, so everything comes over the network.', repeat: 'Repeat visit: the HTTP cache already holds the files from the first visit.', deploy: 'Repeat visit after a deploy that changed only the app code.' }[visit],
+            pre: o.pre ? 'Preload: the HTML tells the browser about the font and the route chunk up front, so they no longer wait for CSS or app.js.' : 'No preload: the font waits for the CSS, and a lazy route chunk waits for app.js to run.',
+            net: { fast: 'Fast broadband: 30 ms round trips, about 50 Mbps.', mob: '4G phone: 100 ms round trips, about 10 Mbps.', slow: 'Slow 3G: 400 ms round trips, about 400 kbps. Bytes dominate everything.' }[o.net]
+          }[k];
+          if (msg) api.say(msg);
+        }
         function start() {
+          cuts = [];
           L = simLoad(o, visit);
           cmp = { first: simLoad(o, 'first'), repeat: simLoad(o, 'repeat'), deploy: simLoad(o, 'deploy') };
-          ev = []; i = 0; p = 0; f = clamp(9000 / L.total, 0.3, 10);
+          i = 0; p = 0; f = clamp(9000 / L.total, 0.3, 10);
           clearPage(net);
+          script();
+        }
+        function script() {
+          ev = [];
           const r = NET3[o.net].rtt;
           L.reqs.forEach(q => {
             if (q.kind === 'hit') ev.push({ at: q.disc, end: q.disc + 200, a: 'hc', b: 'br', cls: 'pk-g', label: q.base });
             else if (q.kind === 'stale') ev.push({ at: q.disc, end: q.disc + 200, a: 'hc', b: 'br', cls: 'pk-x', label: 'old ' + q.base, say: `Broken: the new HTML expects the new ${q.base}.js, but the browser used its cached old copy for up to 10 minutes. This is why plain file names cannot get long cache lifetimes.` });
             else {
               ev.push({ at: q.disc, end: q.disc + r / 2, a: 'br', b: 'cdn', cls: 'pk-r', label: '' });
-              ev.push({ at: q.disc + r / 2, end: q.end, a: 'cdn', b: 'br', cls: 'pk', label: q.kind === '304' ? '304' : q.base });
+              ev.push({ at: q.disc + r / 2, end: q.end, a: 'cdn', b: 'br', cls: 'pk', label: q.kind === '304' ? '304' : q.base, id: q.id });
             }
           });
           ev.push({ at: L.ready, say: `Ready in ${fmt(L.ready)}: ${fmtKB(L.bytes)} over ${L.requests} network request${L.requests === 1 ? '' : 's'}, ${L.hits} from cache.` });
           ev.push({ at: L.navEnd, say: o.bund === 'lazy' ? `The user opened Settings: its chunk loaded on demand in ${fmt(L.navEnd - L.navStart)}. Prefetching it when the browser is idle would hide this.` : `The user opened Settings: instant, because its code was already downloaded with everything else.` });
           ev.sort((x, y) => x.at - y.at);
         }
+        const cutNow = () => cuts.find(c => p >= c.a && p < c.b);
+        /* Plan the rest of this load again with the line cut (or back). What already happened stays the same. */
+        function replan() {
+          L = simLoad(o, visit, cuts);
+          script();
+          i = ev.findIndex(e => e.at > p);
+          if (i < 0) i = ev.length;
+          net.ps.forEach(k => { // files on their way slow down or speed up from where they are
+            const q = k.id && L.reqs.find(x => x.id === k.id), left = q ? (q.end - p) * f : 0;
+            if (left > 0) { const done = Math.min(.95, k.t / k.dur); k.t = left * done / (1 - done); k.dur = k.t + left; }
+          });
+        }
+        function cutLine() {
+          const on = cutNow();
+          if (on) {
+            on.b = p;
+            if (on.b <= on.a) cuts.splice(cuts.indexOf(on), 1);
+            replan();
+            api.say('The line is back. Files continue from where they stopped.');
+            return;
+          }
+          const over = L.reqs.every(q => q.end <= p);
+          if (over || cuts.length >= 6) start(); // nothing left to interrupt: load the page again and cut that
+          const d = 4000 / f, saved = L.reqs.filter(q => q.kind === 'hit').length;
+          cuts.push({ a: p, b: p + d });
+          replan();
+          api.say(`The line to the CDN is cut for ${fmt(d)}. Downloads stop and wait.${saved ? ' Files in the browser cache do not need the line.' : ' Nothing is in the browser cache, so the page can only wait.'}`, true);
+        }
         start();
         const rows = () => L.reqs.slice().sort((a, b) => a.disc - b.disc);
         const BAR = { net: 'slate', '304': 'def', hit: 'gold', stale: 'red' };
+        const subs = () => {
+          const off = !!cutNow(), inCache = L.reqs.filter(q => (q.kind === 'hit' || q.kind === 'stale') && q.disc <= p).length;
+          N.br.sub = p < L.ready ? (off ? 'waiting' : 'loading') : p < L.navStart ? 'ready' : p < L.navEnd ? 'opening Settings' : 'on Settings';
+          N.cdn.sub = off ? 'no connection' : { none: 'uncompressed', gzip: 'gzip', br: 'Brotli' }[o.comp];
+          N.cdn.cls = off ? 'down' : '';
+          N.hc.sub = visit === 'first' ? 'empty' : `${inCache} hit${inCache === 1 ? '' : 's'}`;
+        };
+        const cdnEdge = () => (cutNow() ? 'cut' : hotEdge(net, 'cdn', 'br') ? 'hot' : '');
         const FILL = { net: 'f-done', '304': 'f-def', hit: 'f-act', stale: 'f-cmp' };
         return {
           tick(dt) {
@@ -789,18 +940,29 @@ button.addEventListener('click', async () => {
             p += dt / f;
             while (i < ev.length && ev[i].at <= p) {
               const e = ev[i++];
-              if (e.a) net.send(N[e.a], N[e.b], { dur: Math.max(300, (e.end - e.at) * f), cls: e.cls, label: e.label });
+              if (e.a) net.send(N[e.a], N[e.b], { dur: Math.max(300, (e.end - e.at) * f), cls: e.cls, label: e.label }).id = e.id;
               if (e.say) api.say(e.say, e.cls === 'pk-x');
             }
             if (p > L.total + 2600 / f) start();
           },
+          hands: () => [
+            { id: 'br', do: 'Reload the page' },
+            { id: 'cdn', do: cutNow() ? 'Reconnect the line' : 'Cut the line' },
+            { id: 'hc', do: visit === 'first' ? 'Come back with a cache' : 'Clear the browser cache' }
+          ],
+          click(id) {
+            if (id === 'br') { start(); api.say('The page loads again from the start.'); }
+            if (id === 'cdn') cutLine();
+            if (id === 'hc') {
+              visit = visit === 'first' ? 'repeat' : 'first';
+              api.set('visit', visit); start();
+              api.say(visit === 'first' ? 'The browser cache is empty. This visit downloads every file again.' : 'The user comes back, and the browser kept the files from last time. Gold means no download.');
+            }
+          },
           scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD);
-            N.br.sub = p < L.ready ? 'loading' : p < L.navStart ? 'ready' : p < L.navEnd ? 'opening Settings' : 'on Settings';
-            N.cdn.sub = { none: 'uncompressed', gzip: 'gzip', br: 'Brotli' }[o.comp];
-            const inCache = L.reqs.filter(q => (q.kind === 'hit' || q.kind === 'stale') && q.disc <= p).length;
-            N.hc.sub = visit === 'first' ? 'empty' : `${inCache} hit${inCache === 1 ? '' : 's'}`;
-            const items = [edge3(N.cdn, N.br, hotEdge(net, 'cdn', 'br') ? 'hot' : ''), edge3(N.br, N.hc, hotEdge(net, 'br', 'hc') ? 'hot' : '')];
+            subs();
+            const items = [edge3(N.cdn, N.br, cdnEdge()), edge3(N.br, N.hc, hotEdge(net, 'br', 'hc') ? 'hot' : '')];
             Object.values(N).forEach(n => items.push(node3(n, P3, w)));
             // Waterfall
             const xa = -W / 2 + w + 0.9, lw = Math.min(3, (W / 2 - 0.3 - xa) * 0.42), xb0 = xa + lw + 0.1, xb1 = W / 2 - 0.3, bwid = xb1 - xb0;
@@ -832,11 +994,8 @@ button.addEventListener('click', async () => {
           packets: (W, DD) => net.pk3(map3(W, DD)),
           draw(W, H) {
             const w = nodeW(W, 100), Pm = mapper(W, H, w, 34, 34);
-            N.br.sub = p < L.ready ? 'loading' : p < L.navStart ? 'ready' : p < L.navEnd ? 'opening Settings' : 'on Settings';
-            N.cdn.sub = { none: 'uncompressed', gzip: 'gzip', br: 'Brotli' }[o.comp];
-            const inCache = L.reqs.filter(q => (q.kind === 'hit' || q.kind === 'stale') && q.disc <= p).length;
-            N.hc.sub = visit === 'first' ? 'empty' : `${inCache} hit${inCache === 1 ? '' : 's'}`;
-            let out = line(Pm(N.cdn), Pm(N.br), hotEdge(net, 'cdn', 'br') ? 'hot' : '') + line(Pm(N.br), Pm(N.hc), hotEdge(net, 'br', 'hc') ? 'hot' : '');
+            subs();
+            let out = line(Pm(N.cdn), Pm(N.br), cdnEdge()) + line(Pm(N.br), Pm(N.hc), hotEdge(net, 'br', 'hc') ? 'hot' : '');
             Object.values(N).forEach(n => (out += box(n, Pm(n), w)));
             const xa = w + 34, lw = Math.min(150, (W - xa) * 0.3), xb0 = xa + lw, xb1 = W - 12, bwid = xb1 - xb0, sx = t => xb0 + bwid * clamp(t / L.total, 0, 1);
             const rs = rows(), n = rs.length + 1, top = 40, pitch = Math.min(34, (H - top - 16) / n);

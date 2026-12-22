@@ -502,6 +502,7 @@ def lower_bound(a, target):
         while (i < Lh.length || j < Rh.length) {
           const takeL = j >= Rh.length || (i < Lh.length && Lh[i] <= Rh[j]);
           a[k++] = takeL ? Lh[i++] : Rh[j++];
+          [...Lh.slice(i), ...Rh.slice(j)].forEach((x, q) => { a[k + q] = x; }); // what is still to be merged, so that every value stays on the stage
           P(`Take ${a[k - 1]}, the smaller front item, into position ${k - 1}.`, 5, { [k - 1]: 'act' }, { rg: [lo, hi] });
         }
         if (lo === 0 && hi === n - 1) for (let q = 0; q < n; q++) d.push(q);
@@ -1268,18 +1269,34 @@ print(dfs('A'))   # ['A', 'B', 'D', 'C', 'E', 'G', 'F', 'I', 'H']` }
     edges: [['A', 'B', 4], ['A', 'C', 2], ['B', 'C', 1], ['B', 'D', 5], ['C', 'D', 8], ['C', 'F', 10], ['D', 'E', 2], ['D', 'F', 6], ['E', 'G', 3], ['F', 'G', 2]]
   };
   App.G2 = G2;
+  /* The map as text ("AB4 AC2"), so roads can be typed as well as dragged. `map` holds towns the reader has moved. */
+  const roadText = G => G.edges.map(([a, b, w]) => a + b + w).join(' ');
+  App.roadText = roadText;
+  function readMap(v) {
+    if (v.roads == null) return G2;
+    const seen = new Set(), edges = String(v.roads).toUpperCase().split(/[\s,]+/).filter(Boolean).map(t => {
+      const m = /^([A-G])-?([A-G])[-:]?(\d{1,2})$/.exec(t);
+      if (!m || m[1] === m[2] || +m[3] < 1) throw new Error(`Cannot read the road "${t}". Write two towns and a length from 1 to 99, like AB4.`);
+      const k = [m[1], m[2]].sort().join('');
+      if (seen.has(k)) throw new Error(`The road ${k} is listed twice.`);
+      seen.add(k);
+      return [m[1], m[2], +m[3]];
+    });
+    if (!edges.length) throw new Error('Add at least one road, like AB4.');
+    return { nodes: { ...G2.nodes, ...(v.map ? JSON.parse(v.map) : {}) }, edges };
+  }
   add({
     id: 'dijkstra', track: 'dsa', title: "Dijkstra's shortest path", tags: 'shortest path weighted graph priority queue greedy',
     blurb: 'Always settle the closest unfinished node next, and shortest paths fall out.',
     viz: {
       kind: 'frames', height: 420, alt: "Dijkstra's algorithm relaxing edges in a weighted graph",
-      fields: [{ id: 'start', label: 'From', value: 'A', w: 4 }, { id: 'to', label: 'To', value: 'G', w: 4 }],
+      fields: [{ id: 'start', label: 'From', value: 'A', w: 4 }, { id: 'to', label: 'To', value: 'G', w: 4 }, { id: 'roads', label: 'Roads and their lengths', value: roadText(G2), w: 24 }],
       random: () => { const k = Object.keys(G2.nodes); return { start: pick(k), to: pick(k) }; },
-      parse(v) { const s = String(v.start).trim().toUpperCase(), t = String(v.to).trim().toUpperCase(); if (!G2.nodes[s] || !G2.nodes[t]) throw new Error('Use nodes A to G.'); return { start: s, to: t }; },
+      parse(v) { const s = String(v.start).trim().toUpperCase(), t = String(v.to).trim().toUpperCase(); if (!G2.nodes[s] || !G2.nodes[t]) throw new Error('Use nodes A to G.'); return { start: s, to: t, G: readMap(v) }; },
       pseudo: ['dist = {all: inf}; dist[start] = 0', 'pq = [(0, start)]', 'while pq:', '    d, u = heappop(pq)', '    if d > dist[u]: continue     # stale entry', '    for v, w in neighbors(u):', '        if d + w < dist[v]:', '            dist[v] = d + w; prev[v] = u', '            heappush(pq, (dist[v], v))'],
       legend: [['var(--gold)', 'Settling now'], ['var(--slate)', 'Settled / final path'], ['var(--red)', 'Relaxing edge']],
-      frames({ start, to }) {
-        const A = adj(G2), r = rec(), dist = {}, prev = {}, done = new Set();
+      frames({ start, to, G }) {
+        const A = adj(G), r = rec(), dist = {}, prev = {}, done = new Set();
         Object.keys(G2.nodes).forEach(k => (dist[k] = Infinity));
         dist[start] = 0;
         let pq = [[0, start]];
@@ -1316,8 +1333,8 @@ print(dfs('A'))   # ['A', 'B', 'D', 'C', 'E', 'G', 'F', 'I', 'H']` }
         r.p(S(null, { path }), dist[to] === Infinity ? `${to} can't be reached from ${start}.` : `Shortest ${start}→${to}: ${path.join(' → ')}, total ${dist[to]}. Follow prev pointers back from ${to} to rebuild it.`, -1);
         return r.fr;
       },
-      draw(s, W, H) {
-        let out = drawGraph(G2, W, H - 40, { ncls: s.ncls, ecls: s.ecls, sub: s.sub });
+      draw(s, W, H, d) {
+        let out = drawGraph((d && d.G) || G2, W, H - 40, { ncls: s.ncls, ecls: s.ecls, sub: s.sub });
         out += T(14, H - 14, 'Priority queue: ' + (s.pq.join(' ') || 'empty'), 'big', 'start');
         return out;
       }

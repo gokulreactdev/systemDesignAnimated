@@ -22,16 +22,16 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
       legend: [['var(--red)', 'Request: register, upload token (outlined red: rejected)'], ['var(--slate)', 'Reply: token, or 200 accepted'], ['var(--gold)', 'Push message, and messages held at the push service']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const SV = { id: 'sv', label: 'Your server', x: 0, y: 0 }, PS = { id: 'ps', label: 'APNs', x: 1, y: 1 }, PH = { id: 'ph', label: 'Phone' };
+        const SV = { id: 'sv', label: 'Your server', x: 0, y: 0, click: true }, PS = { id: 'ps', label: 'APNs', x: 1, y: 1, click: true }, PH = { id: 'ph', label: 'Phone' };
         const TTL = 30000, WIN = 12000, WIN_ON = 2500, BUDGET = 2, REFILL = 9000;
         let plat = 'ios', dev = 'fg', ptype = 'alert', useCk = true, auto = true;
         let installed, serverTok, tokGen, token, registering, store, tray, mid, acc, budget, refill, score, evt, sayT;
-        let sent, delivered, collapsed, dropped, removed, expired;
+        let sent, delivered, collapsed, dropped, removed, expired, opened;
         function reset() {
           net.ps.length = 0;
           installed = true; serverTok = 0; tokGen = 0; token = ''; registering = false; store = []; tray = []; mid = 0; acc = 0;
           budget = BUDGET; refill = 0; score = [0, 0]; evt = null; sayT = -1e9;
-          sent = delivered = collapsed = dropped = removed = expired = 0;
+          sent = delivered = collapsed = dropped = removed = expired = opened = 0;
           PS.label = plat === 'ios' ? 'APNs' : 'FCM';
           register();
         }
@@ -116,32 +116,51 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
           S('plat', 'Platform', [['ios', 'iOS (APNs)'], ['android', 'Android (FCM)']], 'ios') +
           S('dev', 'Device state', [['fg', 'App in foreground'], ['bg', 'App in background'], ['doze', 'Idle, power saving'], ['off', 'Offline'], ['quit', 'App force-quit or stopped']], 'fg') +
           S('ptype', 'Push type', [['alert', 'Visible alert, high priority'], ['silent', 'Silent / data, normal priority']], 'alert') +
-          C('ck', 'Collapse key "score"', true) + C('auto', 'Server sends every 3 s', true) + B('burst', 'Burst of 10', true) + B('uninst', 'Uninstall / reinstall'),
-          (k, v) => {
-            if (k === 'plat') { plat = v; reset(); api.say(v === 'ios' ? 'iOS: the app gets a device token from APNs and your server talks to APNs over HTTP/2.' : 'Android: the app gets a registration token from FCM, which delivers through Google Play services.'); }
-            if (k === 'dev') {
-              dev = v;
-              api.say({
-                fg: 'App in foreground: every push reaches your code at once. The OS does not show a banner by itself; your app decides whether to show one.',
-                bg: plat === 'ios' ? 'In the background iOS shows visible alerts itself. Silent pushes wake the app for a few seconds but are rationed: here two at a time, refilled slowly. The rest wait at APNs.' : 'In the background Android puts notification messages in the tray. Data messages wake your app briefly; longer work should go to WorkManager.',
-                doze: 'The phone is idle and saving power. High priority visible alerts still arrive at once. Silent and normal priority pushes wait for a maintenance window (every 12 s here) and collapse while they wait.',
-                off: `No connection. The push service holds messages until their time to live runs out (30 s here). ${plat === 'ios' ? 'APNs keeps just one per app.' : 'FCM keeps up to 100 per device, or 4 collapse keys.'} With a collapse key only the newest copy survives.`,
-                quit: plat === 'ios' ? 'The user swiped the app away. Visible alerts still show, but silent pushes no longer launch the app.' : 'The app was force-stopped in settings. Android delivers nothing to it until the user opens it again.'
-              }[v], v === 'off' || v === 'quit');
-            }
-            if (k === 'ptype') { ptype = v; api.say(v === 'alert' ? 'Visible alert, high priority (apns-priority 10 / FCM high): for something the user should see now. The OS can show it without running your code.' : 'Silent push (content-available, apns-priority 5) or FCM data message: shows nothing, wakes your code to sync. The OS treats it as a hint and may delay or skip it.'); }
-            if (k === 'ck') { useCk = v; api.say(v ? 'Collapse key on: a newer message with the same key replaces an older one that is still waiting. Right for scores and counts.' : 'No collapse key: every message stands alone. Right for chat messages, but they pile up while the phone is unreachable.'); }
-            if (k === 'auto') auto = v;
-            if (k === 'burst') {
-              if (!serverTok) { api.say('The server has no valid token for this device, so there is nobody to send to.', true); return; }
-              for (let i = 0; i < 10; i++) clk.after(i * 110, sendOne);
-              api.say('Ten pushes in a row. Try it with the phone offline or idle and a collapse key on: nine of them collapse into one.');
-            }
-            if (k === 'uninst') {
-              if (installed) { installed = false; tray = []; api.say('App removed. The server still holds the old token. The next send comes back as Unregistered and the server deletes the token.', true); }
-              else { installed = true; tray = []; api.say('App reinstalled. It registers again and gets a new token, which it must upload to your server.'); register(); }
-            }
-          });
+          C('ck', 'Collapse key "score"', true) + C('auto', 'Server sends every 3 s', true) + B('burst', 'Burst of 10', true) + B('uninst', 'Uninstall / reinstall'), change);
+        function change(k, v) {
+          if (k === 'plat') { plat = v; reset(); api.say(v === 'ios' ? 'iOS: the app gets a device token from APNs and your server talks to APNs over HTTP/2.' : 'Android: the app gets a registration token from FCM, which delivers through Google Play services.'); }
+          if (k === 'dev') {
+            dev = v;
+            api.say({
+              fg: 'App in foreground: every push reaches your code at once. The OS does not show a banner by itself; your app decides whether to show one.',
+              bg: plat === 'ios' ? 'In the background iOS shows visible alerts itself. Silent pushes wake the app for a few seconds but are rationed: here two at a time, refilled slowly. The rest wait at APNs.' : 'In the background Android puts notification messages in the tray. Data messages wake your app briefly; longer work should go to WorkManager.',
+              doze: 'The phone is idle and saving power. High priority visible alerts still arrive at once. Silent and normal priority pushes wait for a maintenance window (every 12 s here) and collapse while they wait.',
+              off: `No connection. The push service holds messages until their time to live runs out (30 s here). ${plat === 'ios' ? 'APNs keeps just one per app.' : 'FCM keeps up to 100 per device, or 4 collapse keys.'} With a collapse key only the newest copy survives.`,
+              quit: plat === 'ios' ? 'The user swiped the app away. Visible alerts still show, but silent pushes no longer launch the app.' : 'The app was force-stopped in settings. Android delivers nothing to it until the user opens it again.'
+            }[v], v === 'off' || v === 'quit');
+            if (v === 'fg') launch();
+          }
+          if (k === 'ptype') { ptype = v; api.say(v === 'alert' ? 'Visible alert, high priority (apns-priority 10 / FCM high): for something the user should see now. The OS can show it without running your code.' : 'Silent push (content-available, apns-priority 5) or FCM data message: shows nothing, wakes your code to sync. The OS treats it as a hint and may delay or skip it.'); }
+          if (k === 'ck') { useCk = v; api.say(v ? 'Collapse key on: a newer message with the same key replaces an older one that is still waiting. Right for scores and counts.' : 'No collapse key: every message stands alone. Right for chat messages, but they pile up while the phone is unreachable.'); }
+          if (k === 'auto') auto = v;
+          if (k === 'burst') {
+            if (!serverTok) { api.say('The server has no valid token for this device, so there is nobody to send to.', true); return; }
+            for (let i = 0; i < 10; i++) clk.after(i * 110, sendOne);
+            api.say('Ten pushes in a row. Try it with the phone offline or idle and a collapse key on: nine of them collapse into one.');
+          }
+          if (k === 'uninst') {
+            if (installed) { installed = false; tray = []; api.say('App removed. The server still holds the old token. The next send comes back as Unregistered and the server deletes the token.', true); }
+            else { installed = true; tray = []; api.say('App reinstalled. It registers again and gets a new token, which it must upload to your server.'); register(); }
+          }
+        }
+        const launch = () => { if (installed && !token) register(); }; // an app asks for a token every time it starts
+        /* The push service retires the token. Your server only finds out when its next push is rejected. */
+        function cancelToken() {
+          tokGen++; token = '';
+          api.say(serverTok ? 'The push service has retired this token, but your server does not know. Its next push will be rejected.' : 'The push service has retired this token.', true);
+        }
+        /* The reader taps a notification: that opens the app. */
+        function openNote() {
+          const j = tray.findIndex(x => x.kind === 'alert');
+          if (j < 0) return;
+          const was = dev;
+          tray.splice(j, 1); opened++;
+          if (dev === 'off') { api.say('The app opens and shows what it has. The phone is still offline.'); return; }
+          dev = 'fg'; api.set('dev', 'fg'); launch();
+          api.say(was === 'quit' ? 'Tapping the notification opens the app, so silent pushes can reach it again too.' : was === 'fg' ? 'Opened. Only the app knows this: it has to report the tap to your server itself.' : 'Tapping the notification opens the app, so every push now reaches your code at once.');
+        }
+        const tokText = () => (!installed ? 'token is dead' : token ? 'token ' + token : registering ? 'registering' : 'token is dead');
+        const note1 = () => tray.find(x => x.kind === 'alert');
         reset();
         const geo2 = (W, H) => {
           const pw = Math.max(140, Math.min(200, W * 0.27)), ph = Math.min(H - 30, 330), phx = W - pw / 2 - 12, phy = H / 2;
@@ -154,6 +173,27 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
           return { pw, pd, phx, w: nw3(Wl * 1.1), P3: n => (n.id === 'ph' ? [phx, 0, 0] : (p => [p[0] + off, 0, p[2]])(m3(n))) };
         };
         return {
+          hands: () => [
+            { id: 'sv', do: 'Send one push' },
+            ...(installed && (token || dev !== 'off') ? [{ id: 'ps', do: token ? 'Retire the phone token' : 'Register the phone again' }] : []),
+            { id: 'ph', do: !installed ? 'Install the app again' : dev === 'off' ? 'Bring the phone online' : 'Take the phone offline' },
+            ...(note1() ? [{ id: 'note', do: 'Open the notification' }] : [])
+          ],
+          click(id) {
+            if (id === 'note') { openNote(); return; }
+            if (id === 'sv') {
+              if (!sendOne()) api.say('The server has no valid token for this phone, so there is nobody to send to.', true);
+              else api.say(!installed || serverTok !== tokGen ? 'Push sent to a token that no longer works. See what comes back.' : dev === 'off' ? 'Push sent. The phone is offline, so the push service keeps it for now.' : 'Push sent. The push service accepts it, then delivers it when the phone allows.');
+              return;
+            }
+            if (id !== 'ps' && id !== 'ph') return;
+            if (!installed) change('uninst', true);
+            else if (id === 'ph') { const v = dev === 'off' ? 'fg' : 'off'; api.set('dev', v); change('dev', v); }
+            else if (!token && dev === 'off') api.say('The phone is offline, so it cannot ask for a token.');
+            else if (registering) api.say('The phone is registering right now. A token is on its way to your server.');
+            else if (token) cancelToken();
+            else { register(); api.say('The app opens and registers again. It gets a new token and uploads it to your server.'); }
+          },
           tick(dt) {
             clk.tick(dt); net.tick(dt);
             refill += dt;
@@ -174,13 +214,13 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
             items.push(edge3(SV, PS), edge3(PS, PH), edge3(PH, SV, 'dash'));
             items.push(node3({ ...SV, sub: serverTok ? 'has the token' : 'no token' }, P3, w));
             items.push(node3({ ...PS, sub: plat === 'ios' ? 'Apple' : 'Google', cls: store.length > 3 ? 'hot' : '' }, P3, w));
-            items.push({ t: 'block', k: 'n-ph', p: [phx, 0, 0], s: [pw, 0.22, pd], c: installed ? 'node' : 'dim', noPop: true });
+            items.push({ t: 'block', k: 'n-ph', p: [phx, 0, 0], s: [pw, 0.22, pd], c: installed ? 'node' : 'dim', noPop: true, pick: true, pid: 'ph' });
             items.push({ t: 'tile', k: 'ph-scr', p: [phx, 0.225, 0.1], s: [pw - 0.3, pd - 0.95], c: 'win' });
             items.push({ t: 'text', k: 'ph-l', p: [phx, 0.02, -pd / 2 - 0.3], text: plat === 'ios' ? 'iPhone' : 'Android phone', size: 0.26, c: 'ink', flat: true });
             items.push({ t: 'text', k: 'ph-st', p: [phx, 0.24, -pd / 2 + 0.28], text: installed ? STATE() : 'App removed', size: 0.22, c: !installed || dev === 'off' || dev === 'quit' ? 'red' : 'ink', flat: true });
-            items.push({ t: 'text', k: 'ph-tok', p: [phx, 0.24, pd / 2 - 0.26], text: installed ? (token ? 'token ' + token : 'registering') : 'token is dead', size: 0.19, c: 'muted', flat: true });
-            const rowD = Math.min(0.62, (pd - 1.25) / 4 - 0.1);
-            tray.forEach((it, j) => items.push({ t: 'block', k: 'tr-' + it.k, nofit: true, p: [phx, 0.23, -pd / 2 + 0.62 + rowD / 2 + j * (rowD + 0.1)], s: [pw - 0.5, 0.08, rowD], c: it.kind === 'alert' ? 'slate' : it.kind === 'bad' ? 'red' : 'panel', label: it.txt, sub: it.sub, onTop: true }));
+            items.push({ t: 'text', k: 'ph-tok', p: [phx, 0.24, pd / 2 - 0.26], text: tokText(), size: 0.19, c: 'muted', flat: true });
+            const top = note1(), rowD = Math.min(0.62, (pd - 1.25) / 4 - 0.1);
+            tray.forEach((it, j) => items.push({ t: 'block', k: 'tr-' + it.k, nofit: true, p: [phx, 0.23, -pd / 2 + 0.62 + rowD / 2 + j * (rowD + 0.1)], s: [pw - 0.5, 0.08, rowD], c: it.kind === 'alert' ? 'slate' : it.kind === 'bad' ? 'red' : 'panel', label: it.txt, sub: it.sub, onTop: true, pick: it === top, pid: it === top ? 'note' : undefined }));
             const p = P3(PS), n = Math.min(store.length, 8), z = p[2] + 0.95;
             for (let k = 0; k < n; k++) items.push({ t: 'block', k: 'st-' + store[k].id, nofit: true, p: [p[0] - 0.95 + k * 0.27, 0, z], s: [0.2, 0.3, 0.2], c: 'gold', glow: true, plain: true });
             if (store.length) items.push({ t: 'text', k: 'st-l', nofit: true, p: [p[0] + 0.25, 0.02, z + 0.42], flat: true, text: `held: ${store.length}` + (store.length > n ? ` (+${store.length - n})` : ''), size: 0.22, c: 'gold' });
@@ -197,16 +237,17 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
             if (store.length) o += T(c.x - w / 2, c.y + 66, `held at push service: ${store.length}`, 'mut', 'start');
             if (evt && evt.until > clk.t) o += T(c.x, c.y - 36, evt.txt, 'pl halo', 'middle', `fill:var(--${evt.c === 'gold' ? 'gold' : 'red'})`);
             const x0 = phx - pw / 2, y0 = phy - ph / 2;
-            o += `<rect class="panel" x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="20"/>`;
+            o += `<g data-id="ph"><rect class="panel" x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" rx="20"/>`;
             o += T(phx, y0 + 24, installed ? STATE() : 'App removed', 'nl', 'middle', !installed || dev === 'off' || dev === 'quit' ? 'fill:var(--red);font-weight:600' : 'font-weight:600');
-            const rh = Math.min(48, (ph - 90) / 4 - 6);
+            const top = note1(), rh = Math.min(48, (ph - 90) / 4 - 6);
             tray.forEach((it, j) => {
               const y = y0 + 40 + j * (rh + 6), cls = it.kind === 'alert' ? 'slot-k' : it.kind === 'bad' ? 'slot-ev' : 'slot';
+              if (it === top) o += '<g data-id="note">';
               o += `<rect class="${cls}" x="${(x0 + 10).toFixed(1)}" y="${y.toFixed(1)}" width="${(pw - 20).toFixed(1)}" height="${rh.toFixed(1)}" rx="8"/>`;
               const tc = it.kind === 'alert' ? 'on' : '';
-              o += T(phx, y + rh / 2 - 2, it.txt, tc, 'middle', 'font-weight:600') + T(phx, y + rh / 2 + 13, it.sub, tc || 'mut', 'middle', 'font-size:11px');
+              o += T(phx, y + rh / 2 - 2, it.txt, tc, 'middle', 'font-weight:600') + T(phx, y + rh / 2 + 13, it.sub, tc || 'mut', 'middle', 'font-size:11px') + (it === top ? '</g>' : '');
             });
-            o += T(phx, y0 + ph - 14, installed ? (token ? 'token ' + token : 'registering') : 'token is dead', 'mut');
+            o += T(phx, y0 + ph - 14, tokText(), 'mut') + '</g>';
             return o + net.draw(P);
           },
           stats() {
@@ -215,7 +256,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
                 : dev === 'quit' ? (plat === 'ios' ? 'Visible alerts still show. Silent pushes are dropped.' : 'Nothing reaches a stopped app.')
                   : ptype === 'silent' && dev !== 'fg' ? 'Silent pushes are rationed by the OS. Do not build features that need every one to arrive.'
                     : 'A 200 from the push service means accepted, not delivered. Neither service tells your server about delivery.';
-            return `<div class="kpis">${kpi('Sent', sent)}${kpi('Delivered', delivered, delivered ? 'good' : '')}${kpi('Collapsed', collapsed)}${kpi('Dropped', dropped, dropped ? 'bad' : '')}${kpi('Tokens removed', removed)}${kpi('Held now', store.length)}</div>
+            return `<div class="kpis">${kpi('Sent', sent)}${kpi('Delivered', delivered, delivered ? 'good' : '')}${kpi('Collapsed', collapsed)}${kpi('Dropped', dropped, dropped ? 'bad' : '')}${kpi('Tokens removed', removed)}${opened ? kpi('Opened', opened, 'good') : ''}${kpi('Held now', store.length)}</div>
               <h3>Outcome of sent pushes</h3>${meter('Delivered', sent ? delivered / sent : 0, delivered)}${meter('Collapsed', sent ? collapsed / sent : 0, collapsed)}${meter('Dropped', sent ? dropped / sent : 0, dropped, true)}
               ${plat === 'ios' ? meter('Silent budget', budget / BUDGET, budget + ' of ' + BUDGET) : ''}
               <p class="note">${why} Expired so far: ${expired}.</p>`;
@@ -280,8 +321,8 @@ async function sendScore(userId, text) {
       mount(api) {
         const clk = Clock(), net = Net();
         const DAY = 5000, N = 120, COLS = 12, ROWS = 10, SCHED = [1, 2, 5, 10, 20, 50, 100];
-        const TEAM = { id: 'tm', label: 'Your team' }, REV = { id: 'rv', label: 'Store review' }, STO = { id: 'st', label: 'App store' };
-        const FLG = { id: 'fl', label: 'Remote config' }, CRS = { id: 'cr', label: 'Crash reports' }, GRID = { id: 'grid' };
+        const TEAM = { id: 'tm', label: 'Your team', click: true }, REV = { id: 'rv', label: 'Store review' }, STO = { id: 'st', label: 'App store', click: true };
+        const FLG = { id: 'fl', label: 'Remote config', click: true }, CRS = { id: 'cr', label: 'Crash reports', click: true }, GRID = { id: 'grid' };
         const UN = Array.from({ length: N }, (_, i) => ({ id: 'u' + i, u: i }));
         const COL3 = ['def', 'slate', 'gold', 'c4', 'c3', 'c5'], COL2 = ['cl-def', 'o1', 'o2', 'o4', 'o3', 'o5'];
         let store = 'apple', bugNext = true, flagOn = true;
@@ -328,32 +369,35 @@ async function sendScore(userId, text) {
         api.controls(
           S('store', 'Store', [['apple', 'App Store: phased release'], ['play', 'Google Play: staged rollout']], 'apple') +
           B('ship', 'Ship next version', true) + C('bug', 'Next build has a crash bug', true) + B('step', 'Increase rollout') + B('pause', 'Pause / resume rollout') +
-          C('flag', 'New feature on (remote flag)', true) + B('force', 'Force update'),
-          (k, v) => {
-            const r = newest();
-            if (k === 'store') { store = v; reset(); api.say(v === 'apple' ? 'App Store phased release: a fixed 7-day schedule (1, 2, 5, 10, 20, 50, 100%) for users with automatic updates. Anyone can still update by hand.' : 'Google Play staged rollout: you choose the percentage and raise it yourself. Halting stops new users from getting the version.'); }
-            if (k === 'ship') ship();
-            if (k === 'bug') { bugNext = v; api.say(v ? 'The next build will contain the crash bug.' : 'The next build has the bug fixed. Ship it to replace the broken version.'); }
-            if (k === 'step') {
-              if (r.state !== 'live') { api.say(r.state === 'review' ? `${r.name} is still in review.` : 'No rollout in progress.'); return; }
-              if (store === 'apple') { r.state = 'out'; r.pct = 100; api.say(`App Store phased release cannot skip steps, but you can release to everyone at once. ${r.name} is now available to all users.`, r.bug && flagOn); }
-              else { r.pct = SCHED.find(p => p > r.pct) || 100; if (r.pct >= 100) r.state = 'out'; api.say(`Rollout of ${r.name} raised to ${r.pct}%. Play never raises it for you.`); }
-            }
-            if (k === 'pause') {
-              if (r.state !== 'live') { api.say('There is no rollout in progress to pause.'); return; }
-              r.paused = !r.paused;
-              if (r.paused) { r.ps = clk.t; api.say(store === 'apple' ? `Phased release of ${r.name} paused: no new automatic updates (you can pause for 30 days in total). Users who already have it keep it; manual updates still work.` : `Rollout of ${r.name} halted: no new users get it. Users who already have it keep it. This is not a rollback.`, true); }
-              else { if (store === 'apple') r.pacc += clk.t - r.ps; api.say(`Rollout of ${r.name} resumed.`); }
-            }
-            if (k === 'flag') { flagOn = v; api.say(v ? 'Feature flag on. Apps pick it up the next time they fetch config.' : 'Kill switch: the new feature is off in remote config. Each app picks this up on its next config fetch, so crashes fade out over hours, not instantly.', !v); }
-            if (k === 'force') {
-              const t = forceTarget(), nv = newest();
-              if (t <= minV) { api.say(`Minimum version is already ${vers[minV].name}, the newest version every user can install.`); return; }
-              minV = t;
-              const warn = store === 'play' && nv.state === 'live' && forceTarget() < vers.length - 1 ? ` ${nv.name} is only staged to ${nv.pct}%, so forcing users onto it would lock most of them out.` : '';
-              api.say(`Minimum supported version is now ${vers[t].name}. Older apps show a blocking "update required" screen on next launch.${warn}${vers[t].bug && flagOn ? ' Careful: that version still has the bug and the flag is on.' : ''}`, !!warn || (vers[t].bug && flagOn));
-            }
-          });
+          C('flag', 'New feature on (remote flag)', true) + B('force', 'Force update'), change);
+        function change(k, v) {
+          const r = newest();
+          if (k === 'store') { store = v; reset(); api.say(v === 'apple' ? 'App Store phased release: a fixed 7-day schedule (1, 2, 5, 10, 20, 50, 100%) for users with automatic updates. Anyone can still update by hand.' : 'Google Play staged rollout: you choose the percentage and raise it yourself. Halting stops new users from getting the version.'); }
+          if (k === 'ship') ship();
+          if (k === 'bug') { bugNext = v; api.say(v ? 'The next build will contain the crash bug.' : 'The next build has the bug fixed. Ship it to replace the broken version.'); }
+          if (k === 'step') {
+            if (r.state !== 'live') { api.say(r.state === 'review' ? `${r.name} is still in review.` : 'No rollout in progress.'); return; }
+            if (store === 'apple') { r.state = 'out'; r.pct = 100; api.say(`App Store phased release cannot skip steps, but you can release to everyone at once. ${r.name} is now available to all users.`, r.bug && flagOn); }
+            else { r.pct = nextPct(r); if (r.pct >= 100) r.state = 'out'; api.say(`Rollout of ${r.name} raised to ${r.pct}%. Play never raises it for you.`); }
+          }
+          if (k === 'pause') {
+            if (r.state !== 'live') { api.say('There is no rollout in progress to pause.'); return; }
+            r.paused = !r.paused;
+            if (r.paused) { r.ps = clk.t; api.say(store === 'apple' ? `Phased release of ${r.name} paused: no new automatic updates (you can pause for 30 days in total). Users who already have it keep it; manual updates still work.` : `Rollout of ${r.name} halted: no new users get it. Users who already have it keep it. This is not a rollback.`, true); }
+            else { if (store === 'apple') r.pacc += clk.t - r.ps; api.say(`Rollout of ${r.name} resumed.`); }
+          }
+          if (k === 'flag') { flagOn = v; api.say(v ? 'Feature flag on. Apps pick it up the next time they fetch config.' : 'Kill switch: the new feature is off in remote config. Each app picks this up on its next config fetch, so crashes fade out over hours, not instantly.', !v); }
+          if (k === 'force') {
+            const t = forceTarget(), nv = newest();
+            if (t <= minV) { api.say(`Minimum version is already ${vers[minV].name}, the newest version every user can install.`); return; }
+            minV = t;
+            const warn = store === 'play' && nv.state === 'live' && forceTarget() < vers.length - 1 ? ` ${nv.name} is only staged to ${nv.pct}%, so forcing users onto it would lock most of them out.` : '';
+            api.say(`Minimum supported version is now ${vers[t].name}. Older apps show a blocking "update required" screen on next launch.${warn}${vers[t].bug && flagOn ? ' Careful: that version still has the bug and the flag is on.' : ''}`, !!warn || (vers[t].bug && flagOn));
+          }
+        }
+        /* The newest build is broken and the reports show it, so the next build your team ships is the fix. */
+        const fixDue = () => newest().bug && newest().state !== 'review' && crashes > 0;
+        const nextPct = r => SCHED.find(p => p > r.pct) || 100;
         reset();
         const geo3 = (W, DD) => {
           const w = nw3(W * 0.85), xa = -W / 2 + 0.35 + w / 2, xb = xa + w + 0.4, gx0 = xb + w / 2 + 0.55, gx1 = W / 2 - 0.3;
@@ -381,6 +425,25 @@ async function sendScore(userId, text) {
         const reviewSub = () => { const r = newest(); return r.state === 'review' ? `checking ${r.name}` : 'idle'; };
         const crashing = () => users.filter(u => u.crashT > clk.t - DAY).length;
         return {
+          hands: () => {
+            const r = newest(), t = forceTarget();
+            return [
+              { id: 'fl', do: flagOn ? 'Turn the new feature off' : 'Turn the new feature on' },
+              ...(r.state === 'live' ? [{ id: 'st', do: store === 'play' ? `Raise rollout to ${nextPct(r)}%` : 'Release to everyone' }] : t > minV ? [{ id: 'st', do: `Require version ${vers[t].name}` }] : []),
+              ...(r.state === 'review' ? [] : [{ id: 'tm', do: fixDue() ? 'Ship a fix' : 'Ship the next version' }]),
+              ...(r.state === 'live' ? [{ id: 'cr', do: r.paused ? 'Resume the rollout' : 'Pause the rollout' }] : [])
+            ];
+          },
+          click(id) {
+            const r = newest();
+            if (id === 'fl') { api.set('flag', !flagOn); change('flag', !flagOn); }
+            if (id === 'st') change(r.state !== 'live' && forceTarget() > minV ? 'force' : 'step', true);
+            if (id === 'cr') change('pause', true);
+            if (id === 'tm') {
+              if (fixDue()) { bugNext = false; api.set('bug', false); }
+              ship();
+            }
+          },
           tick(dt) {
             clk.tick(dt); net.tick(dt);
             for (const r of vers) {
@@ -464,7 +527,7 @@ async function sendScore(userId, text) {
             const cf = 100 * (1 - crashing() / N), exposed = users.filter(u => u.exposed).length;
             const tm = bugStart != null ? `${((clk.t - bugStart) / DAY).toFixed(1)} d, ongoing` : ttm != null ? (ttm / DAY).toFixed(1) + ' days' : 'none yet';
             return `<div class="kpis">${kpi('Day', day().toFixed(1))}${kpi('Crash-free users', cf.toFixed(1) + '%', cf < 99 ? 'bad' : 'good')}${kpi('Exposed to bug', exposed, exposed ? 'bad' : '')}${kpi('Time to mitigate', tm, bugStart != null ? 'bad' : '')}</div>
-              <h3>Users per version</h3>${vers.map((r, k) => meter(r.name + (r.bug ? ' (bug)' : ''), cnt[k] / N, cnt[k], r.bug && cnt[k] > 0, `var(--${['bar', 'slate', 'gold', 'c4', 'c3', 'c5'][Math.min(k, 5)]})`)).join('')}${blocked ? meter('Update required', blocked / N, blocked, true) : ''}
+              <h3>Users per version</h3>${vers.map((r, k) => (k > 3 && k < vers.length - 1 && !cnt[k] ? '' : meter(r.name + (r.bug ? ' (bug)' : ''), cnt[k] / N, cnt[k], r.bug && cnt[k] > 0, `var(--${['bar', 'slate', 'gold', 'c4', 'c3', 'c5'][Math.min(k, 5)]})`))).join('')}${blocked ? meter('Update required', blocked / N, blocked, true) : ''}
               <h3>Users crashing per day</h3>${spark(hist, 10)}
               <p class="note">Rollout: ${status()}. One day here is 5 seconds. Crash-free users counts anyone with no crash in the last day.</p>`;
           }
@@ -537,8 +600,8 @@ func apply(_ config: AppConfig) {
         const clk = Clock(), net = Net();
         const VIS = 6, BUF = 3, CACHE = 40, MAXIMG = 6;
         const NETS = { wifi: { rtt: 500, img: 400, drop: 0 }, '4g': { rtt: 1000, img: 800, drop: 0 }, '3g': { rtt: 2600, img: 2200, drop: 0 }, flaky: { rtt: 1300, img: 1000, drop: .35 } };
-        const PH = { id: 'ph', label: 'Phone' }, APIN = { id: 'api', label: 'Feed API', sub: 'cursor pages' }, CDN = { id: 'cdn', label: 'Image CDN', sub: 'sized images' };
-        let speed = 3, virt = true, pf = 8, psz = 20, netm = '4g';
+        const PH = { id: 'ph', label: 'Phone' }, APIN = { id: 'api', label: 'Feed API', click: true }, CDN = { id: 'cdn', label: 'Image CDN', click: true };
+        let speed = 3, virt = true, pf = 8, psz = 20, netm = '4g', cut = false, fling = 0; // fling: extra speed of a flick, in rows/s
         let rows, s, pending, failed, retryAt, backoff, cursor, reqs, lost, imgReqs, imgLoading, cache, blank, loadT, loadHits, loadVis, frames, dropped, frameMs, everImg;
         function reset() {
           net.ps.length = 0;
@@ -550,17 +613,16 @@ func apply(_ config: AppConfig) {
         function loadPage() {
           if (pending) return;
           pending = true; failed = false; reqs++;
-          const N0 = NETS[netm], n = psz, isLost = Math.random() < N0.drop;
+          const N0 = NETS[netm], n = psz, isLost = cut || Math.random() < N0.drop;
+          const lose = () => clk.after(1200, () => {
+            pending = false; failed = true; lost++; retryAt = clk.t + (cut ? Math.max(3000, backoff) : backoff); backoff = Math.min(8000, backoff * 2);
+            api.say('A page request timed out. The list keeps what it has and shows a retry row; it retries with backoff, or click the row to retry now.', true);
+          });
           const lab = cursor == null ? 'GET /feed' : 'after=' + cursor;
           net.send(PH, APIN, { dur: N0.rtt / 2, cls: isLost ? 'pk-x' : 'pk-r', label: lab, drop: isLost ? 0.55 : 0, done: () => {
-            if (isLost) {
-              clk.after(1200, () => {
-                pending = false; failed = true; lost++; retryAt = clk.t + backoff; backoff = Math.min(8000, backoff * 2);
-                api.say('A page request timed out. The list keeps what it has and shows a retry row; it retries with backoff, or click the row to retry now.', true);
-              });
-              return;
-            }
+            if (isLost || cut) { lose(); return; }
             net.send(APIN, PH, { dur: N0.rtt / 2, cls: 'pk', label: n + ' posts', done: () => {
+              if (cut) { lose(); return; }
               const at = rows.length;
               for (let i = 0; i < n; i++) rows.push({ i: at + i, img: 0, seen: false });
               cursor = 'p' + (at + n); pending = false; backoff = 1000;
@@ -572,7 +634,9 @@ func apply(_ config: AppConfig) {
           if (cache.has(r.i)) { r.img = 2; cache.delete(r.i); cache.set(r.i, 1); return; }
           r.img = 1; imgLoading++; imgReqs++;
           const N0 = NETS[netm];
-          net.send(PH, CDN, { dur: N0.img / 2, cls: 'pk-g', done: () => net.send(CDN, PH, { dur: N0.img / 2, cls: 'pk-g', done: () => {
+          const lose = () => { imgLoading--; r.img = 0; r.wait = clk.t + 1500; }; // no signal: try this one again later
+          net.send(PH, CDN, { dur: N0.img / 2, cls: cut ? 'pk-x' : 'pk-g', drop: cut ? 0.55 : 0, done: () => cut ? lose() : net.send(CDN, PH, { dur: N0.img / 2, cls: 'pk-g', done: () => {
+            if (cut) { lose(); return; }
             imgLoading--; r.img = 2; everImg++;
             cache.set(r.i, 1);
             if (virt && cache.size > CACHE) {
@@ -603,6 +667,16 @@ func apply(_ config: AppConfig) {
             if (k === 'net') { netm = v; api.say({ wifi: 'Fast network: prefetching easily stays ahead.', '4g': 'Typical mobile network.', '3g': 'Slow network: a page takes seconds. Prefetch distance decides whether users see a spinner.', flaky: 'Flaky network: about a third of requests are lost. Watch the retry row.' }[v], v === 'flaky'); }
           });
         reset();
+        function clearImages() {
+          const { fv, lv } = win();
+          let n = 0;
+          cache.clear();
+          rows.forEach(r => { if (r.img === 2 && (r.i < fv || r.i > lv)) { r.img = 0; n++; } });
+          api.say(`${n} pictures dropped from memory. Rows that were ready early must fetch theirs again.`, true);
+        }
+        const retryRow = () => failed && rows.length <= win().lv + 3; // the row is on the stage
+        const apiNode = () => ({ ...APIN, sub: cut ? 'no connection' : pending ? 'serving a page' : 'cursor pages', cls: cut ? 'down' : pending ? 'hot' : '' });
+        const cdnNode = () => ({ ...CDN, sub: cut ? 'no connection' : imgLoading ? imgLoading + ' in flight' : 'sized images', cls: cut ? 'down' : '' });
         const geo3 = (W, DD) => {
           const w = nw3(W * 0.9), pitch = 0.56, scr = VIS * pitch, pw = clamp(W * 0.22, 2.3, 3.0), pd = scr + 1.0;
           const px = -W / 2 + W * 0.36, nx = W / 2 - w / 2 - 0.45;
@@ -618,7 +692,9 @@ func apply(_ config: AppConfig) {
           tick(dt) {
             clk.tick(dt); net.tick(dt);
             const maxS = Math.max(0, rows.length + 1 - VIS);
-            s = Math.min(s + speed * dt / 1000, maxS);
+            fling = fling < 0.2 ? 0 : fling * Math.exp(-dt / 700);
+            const v = speed + fling;
+            s = Math.min(s + v * dt / 1000, maxS);
             const { fv, lv } = win();
             const vis = rows.length > 0 && s + VIS > rows.length + 0.05 && (pending || failed);
             if (vis) { loadT += dt; if (!loadVis) loadHits++; }
@@ -627,20 +703,35 @@ func apply(_ config: AppConfig) {
             if (failed && clk.t >= retryAt) loadPage();
             for (let i = fv; i <= Math.min(lv, rows.length - 1); i++) { const r = rows[i]; if (r && !r.seen) { r.seen = true; if (r.img !== 2) blank++; } }
             const hi = Math.min(rows.length - 1, lv + Math.min(pf, 12));
-            for (let i = Math.max(0, fv); i <= hi && imgLoading < MAXIMG; i++) if (rows[i].img === 0) loadImg(rows[i]);
+            for (let i = Math.max(0, fv); i <= hi && imgLoading < MAXIMG; i++) if (rows[i].img === 0 && clk.t >= (rows[i].wait || 0)) loadImg(rows[i]);
             const [a, b] = renderedRange(), rendered = Math.max(0, b - a + 1);
-            frameMs = 3 + (virt ? rendered * 0.15 + speed * 0.1 : rows.length * 0.04 + speed * 0.05);
+            frameMs = 3 + (virt ? rendered * 0.15 + v * 0.1 : rows.length * 0.04 + v * 0.05);
             const fr = dt / 16.7;
             frames += fr;
             if (frameMs > 16.7) dropped += fr * (1 - 16.7 / frameMs);
           },
-          click(id) { if (id === 'retry' && failed) { backoff = 1000; loadPage(); api.say('Retrying now.'); } },
+          hands: () => [
+            { id: 'ph', do: 'Flick the feed' },
+            { id: 'api', do: cut ? 'Restore the connection' : 'Cut the connection' },
+            { id: 'cdn', do: 'Clear the image cache' },
+            ...(retryRow() ? [{ id: 'retry', do: 'Retry the page' }] : [])
+          ],
+          click(id) {
+            if (id === 'retry' && failed) { backoff = 1000; loadPage(); api.say('Retrying now.'); }
+            if (id === 'ph') { fling = Math.min(36, fling + 18); api.say('A quick flick. Rows rush by, and the pictures have less time to arrive before you see them.'); }
+            if (id === 'cdn') clearImages();
+            if (id === 'api') {
+              cut = !cut;
+              if (!cut) { backoff = 1000; if (failed) retryAt = clk.t; }
+              api.say(cut ? 'No connection. The rows already loaded keep scrolling, but no new page or picture arrives.' : 'The connection is back. The list picks up at the same cursor, so no post is missed or shown twice.', cut);
+            }
+          },
           scene(W, DD) {
             const g = geo3(W, DD), { w, pitch, scr, pw, pd, px, P3 } = g, items = [];
-            items.push(edge3(PH, APIN), edge3(PH, CDN));
-            items.push(node3({ ...APIN, sub: pending ? 'serving a page' : 'cursor pages', cls: pending ? 'hot' : '' }, P3, w), node3({ ...CDN, sub: imgLoading ? imgLoading + ' in flight' : 'sized images' }, P3, w));
+            items.push(edge3(PH, APIN, cut ? 'cut' : ''), edge3(PH, CDN, cut ? 'cut' : ''));
+            items.push(node3(apiNode(), P3, w), node3(cdnNode(), P3, w));
             items.push({ t: 'tile', k: 'track', p: [px, 0.005, 0], s: [pw - 0.4, Math.min(DD - 0.6, scr + 2.8)], c: 'dim', o: 0.35 });
-            items.push({ t: 'block', k: 'n-ph', p: [px, 0, 0], s: [pw, 0.18, pd], c: 'node', noPop: true });
+            items.push({ t: 'block', k: 'n-ph', p: [px, 0, 0], s: [pw, 0.18, pd], c: 'node', noPop: true, pick: true, pid: 'ph' });
             items.push({ t: 'tile', k: 'scr', p: [px, 0.185, 0], s: [pw - 0.25, scr], c: 'win' });
             const zTop = -scr / 2, { fv, lv } = win(), [ra, rb] = renderedRange(), rowW = pw - 0.5;
             const lo = Math.max(0, fv - 3), hi = Math.min(rows.length, lv + 3);
@@ -667,8 +758,8 @@ func apply(_ config: AppConfig) {
           packets: (W, DD) => net.pk3(geo3(W, DD).P3),
           draw(W, H) {
             const g = geo2(W, H), { w, pitch, scr, pw, px, py, top, P } = g;
-            let o = line(P(PH), P(APIN)) + line(P(PH), P(CDN));
-            o += `<rect class="panel" x="${(px - pw / 2).toFixed(1)}" y="${(top - 28).toFixed(1)}" width="${pw.toFixed(1)}" height="${(scr + 56).toFixed(1)}" rx="20"/>`;
+            let o = line(P(PH), P(APIN), cut ? 'cut' : '') + line(P(PH), P(CDN), cut ? 'cut' : '');
+            o += `<g data-id="ph"><rect class="panel" x="${(px - pw / 2).toFixed(1)}" y="${(top - 28).toFixed(1)}" width="${pw.toFixed(1)}" height="${(scr + 56).toFixed(1)}" rx="20"/>`;
             o += `<rect class="slot" x="${(px - pw / 2 + 8).toFixed(1)}" y="${top.toFixed(1)}" width="${(pw - 16).toFixed(1)}" height="${scr.toFixed(1)}" rx="4"/>`;
             const { fv, lv } = win(), [ra, rb] = renderedRange(), rw = pw - 34;
             const lo = Math.max(0, fv - 6), hi = Math.min(rows.length, lv + 6);
@@ -692,7 +783,7 @@ func apply(_ config: AppConfig) {
             o += T(lx, top + scr - 18, `${Math.max(0, rows.length - 1 - rb)} below`, 'mut', 'end') + T(lx, top + scr - 2, 'loaded', 'mut', 'end');
             o += `<rect x="${(px - pw / 2 + 8).toFixed(1)}" y="${top.toFixed(1)}" width="${(pw - 16).toFixed(1)}" height="${scr.toFixed(1)}" rx="4" style="fill:none;stroke:var(--slate);stroke-width:2.5"/>`;
             o += T(lx, top + scr / 2 + 5, 'Phone screen', 'nl', 'end', 'fill:var(--slate)');
-            o += box({ ...APIN, sub: pending ? 'serving a page' : 'cursor pages', cls: pending ? 'hot' : '' }, P(APIN), w) + box({ ...CDN, sub: imgLoading ? imgLoading + ' in flight' : 'sized images' }, P(CDN), w);
+            o += '</g>' + box(apiNode(), P(APIN), w) + box(cdnNode(), P(CDN), w);
             return o + net.draw(P);
           },
           stats() {

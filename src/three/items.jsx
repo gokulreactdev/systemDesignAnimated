@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import fontUrl from '@fontsource/inter/files/inter-latin-600-normal.woff?url';
 import { BRIGHT, EMPH, MOTION } from './palette.js';
 import { Device, shapeFor } from './devices.jsx';
+import { HoldCtx } from './hold.jsx';
 import { ContactShadow, Halo, PacketFx, fxOf, hoverColor, themeOf, useBlendColors } from './fx.jsx';
 
 /*
@@ -60,13 +61,14 @@ function usePop(it, ref, target, reg) {
     are swapped by hand: one passes behind, the other in front, so they never go through each other.
   The spring runs on a base position; the hop and the side step are added on top of it.
 */
+const HELD_UP = 0.42, LEAN = 0.16; // how high a held piece is lifted, and how far it may lean (about 9°)
 const ZETA = 0.7, POP_W = 15, POP_ZETA = 0.55, STEP = 1 / 120;
 const OPENING = 1.0, DROP_OPEN = 1.5, DROP_LATER = 0.7, HOP_MIN = 0.35;
 const tmpC = new THREE.Color();
 const hdist = (ax, az, bx, bz) => Math.hypot(bx - ax, bz - az);
 function useMotion(it, ref, target, mat, color, opt = {}) {
-  const st = useRef(null);
-  if (!st.current) st.current = { vx: 0, vy: 0, vz: 0, vs: 0, base: null, wait: 0, drop: false, trip: null, tx: 0, tz: 0, land: -1, sq: 0, sc: null };
+  const holding = useContext(HoldCtx), st = useRef(null);
+  if (!st.current) st.current = { vx: 0, vy: 0, vz: 0, vs: 0, base: null, wait: 0, drop: false, trip: null, tx: 0, tz: 0, land: -1, sq: 0, sc: null, held: false, lx: 0, lz: 0 };
   useFrame(({ clock }, dt) => {
     const o = ref.current;
     if (!o) return;
@@ -101,7 +103,21 @@ function useMotion(it, ref, target, mat, color, opt = {}) {
       s.trip = len > HOP_MIN ? { len, nx: (T.z - B.z) / len, nz: -(T.x - B.x) / len } : null;
       s.tx = T.x; s.tz = T.z;
     }
-    if (it.snap) { B.copy(T); s.vx = s.vy = s.vz = 0; s.trip = null; s.drop = false; }
+    // In the reader's hand: follow the pointer, lifted and leaning into the move. Let go, it drops where it belongs.
+    const hd = holding && holding.hold, held = !!(hd && hd.k != null && hd.k === it.k);
+    let gx = 0, gz = 0;
+    if (held) {
+      const kx = damp(dt, 26), ex = hd.x - B.x, ez = hd.z - B.z;
+      B.x += ex * kx; B.z += ez * kx; B.y += (T.y + HELD_UP - B.y) * damp(dt, 16);
+      s.vx = s.vy = s.vz = 0; s.trip = null; s.drop = true; s.held = true;
+      if (!reduced) { gx = Math.max(-LEAN, Math.min(LEAN, ez * 0.5)); gz = Math.max(-LEAN, Math.min(LEAN, -ex * 0.5)); }
+    } else if (s.held) { s.held = false; s.tx = T.x; s.tz = T.z; s.trip = null; }
+    if (held || Math.abs(s.lx) + Math.abs(s.lz) > 1e-4) {
+      s.lx += (gx - s.lx) * damp(dt, 12); s.lz += (gz - s.lz) * damp(dt, 12);
+      o.rotation.set(s.lx, 0, s.lz);
+    }
+    if (held) { /* placed above */ }
+    else if (it.snap) { B.copy(T); s.vx = s.vy = s.vz = 0; s.trip = null; s.drop = false; }
     else {
       const dx = T.x - B.x, dy = T.y - B.y, dz = T.z - B.z;
       const err = dx * dx + dy * dy + dz * dz, vel = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
@@ -135,7 +151,7 @@ function useMotion(it, ref, target, mat, color, opt = {}) {
     }
     // The current piece is never quite still: it breathes up and down a little.
     if (solid && it.c === 'act') p.y += (0.5 - 0.5 * Math.cos(clock.elapsedTime * 3.2)) * 0.05;
-    const goal = (it.scale || 1) * (opt.hov && opt.hov.current ? 1.04 : 1), sc = s.sc;
+    const hv = opt.hov, goal = (it.scale || 1) * (held ? 1.06 : hv && hv.down ? 0.95 : hv && hv.current ? 1.04 : 1), sc = s.sc;
     if (Math.abs(goal - sc) > 1e-4 || Math.abs(s.vs) > 1e-3) {
       if (reduced || dt > 0.1) { s.sc = sc + (goal - sc) * damp(dt, 8); s.vs = 0; }
       else {
@@ -165,17 +181,41 @@ function useMotion(it, ref, target, mat, color, opt = {}) {
   });
 }
 
-/* Click handling for pickable items, with a pointer cursor and a hover highlight. */
-function usePick(it, hov) {
-  const onPick = useContext(PickCtx);
-  const active = !!(it.pick && onPick);
-  const leave = () => { if (hov.current) { hov.current = false; document.body.style.cursor = ''; } };
+/* Tapping and holding: a pointer cursor, a hover highlight with a name tag, a small press, and the drag itself. */
+function usePick(it, hov, group) {
+  const onPick = useContext(PickCtx), holding = useContext(HoldCtx);
+  const tap = !!(it.pick && onPick), grab = !!(it.grab && holding);
+  const active = tap || grab, cursor = grab ? 'grab' : 'pointer', tip = it.tip || '';
+  const leave = () => {
+    hov.down = false;
+    if (hov.current) { hov.current = false; document.body.style.cursor = ''; if (holding) holding.hold.tip(null); }
+  };
   useEffect(() => { if (!active) leave(); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (hov.current && holding) holding.hold.tip(tip); }, [tip]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => leave, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!active) return {};
   return {
-    onClick: e => { e.stopPropagation(); onPick(it.pid ?? it.k); },
-    onPointerOver: e => { e.stopPropagation(); hov.current = true; document.body.style.cursor = 'pointer'; },
+    onClick: e => {
+      e.stopPropagation();
+      hov.down = false;
+      // Turning the view or dragging a piece also ends in a click: only a still pointer is a tap.
+      if (!tap || e.delta > 6 || (holding && holding.hold.quiet)) return;
+      if (holding) holding.hold.fresh = false;
+      onPick(it.pid ?? it.k);
+    },
+    onPointerDown: e => {
+      hov.down = true;
+      window.addEventListener('pointerup', () => { hov.down = false; }, { once: true });
+      if (grab) holding.press(e, it, group.current);
+      else if (holding) holding.hold.quiet = false;
+    },
+    onPointerOver: e => {
+      e.stopPropagation();
+      if (holding && holding.hold.id != null) return; // something is in hand already
+      hov.current = true;
+      document.body.style.cursor = cursor;
+      if (holding && e.pointerType === 'mouse') holding.hold.tip(tip);
+    },
     onPointerOut: leave
   };
 }
@@ -215,8 +255,8 @@ function Plate({ it, w, h, d, pal }) {
 }
 
 function Block({ it }) {
-  const pal = useContext(PalCtx), reg = useContext(RegCtx), hov = useRef(false), pick = usePick(it, hov);
-  const g = useRef(), m = useRef(), target = useRef(new THREE.Vector3());
+  const pal = useContext(PalCtx), reg = useContext(RegCtx), g = useRef(), hov = useRef(false), pick = usePick(it, hov, g);
+  const m = useRef(), target = useRef(new THREE.Vector3());
   target.current.set(it.p[0], it.p[1] || 0, it.p[2]);
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c || pal.node), [pal, it.c]);
   usePop(it, g, target, reg);
@@ -254,14 +294,14 @@ function Block({ it }) {
         </Billboard>
       )}
       {!it.plain && it.o == null && Math.max(w, d) >= 0.3 && <ContactShadow w={w} d={d} group={g} base={it.p[1] || 0} />}
-      {(haloMounted || pick.onClick) && Math.max(w, d) >= 0.3 && <Halo pal={pal} w={w} d={d} round={Math.min(0.09, w / 5, d / 5)} on={haloOn} src={m} group={g} hov={hov} />}
+      {(haloMounted || pick.onClick) && Math.max(w, d) >= 0.3 && <Halo pal={pal} w={w} d={d} round={Math.min(0.09, w / 5, d / 5)} on={haloOn} src={m} group={g} hov={hov} beckon={!!pick.onClick && !it.calm} ask={!!it.ask} />}
     </group>
   );
 }
 
 function Ball({ it }) {
-  const pal = useContext(PalCtx), reg = useContext(RegCtx), hov = useRef(false), pick = usePick(it, hov);
-  const g = useRef(), m = useRef(), target = useRef(new THREE.Vector3());
+  const pal = useContext(PalCtx), reg = useContext(RegCtx), g = useRef(), hov = useRef(false), pick = usePick(it, hov, g);
+  const m = useRef(), target = useRef(new THREE.Vector3());
   const r = it.r || 0.4;
   target.current.set(it.p[0], it.p[1] ?? r + 0.05, it.p[2]);
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c || pal.def), [pal, it.c]);
@@ -293,15 +333,15 @@ function Ball({ it }) {
         </mesh>
       )}
       {r >= 0.15 && <ContactShadow w={r * 1.6} d={r * 1.6} group={g} bottom={-r} strength={0.45} />}
-      {(haloMounted || pick.onClick) && r >= 0.15 && <Halo pal={pal} w={r * 2} d={r * 2} round={r} on={haloOn} src={m} group={g} hov={hov} />}
+      {(haloMounted || pick.onClick) && r >= 0.15 && <Halo pal={pal} w={r * 2} d={r * 2} round={r} on={haloOn} src={m} group={g} hov={hov} beckon={!!pick.onClick && !it.calm} ask={!!it.ask} />}
     </group>
   );
 }
 
 /* A chess queen: base, body and crown, used by the N-Queens lesson. */
 function Piece({ it }) {
-  const pal = useContext(PalCtx), reg = useContext(RegCtx);
-  const g = useRef(), target = useRef(new THREE.Vector3());
+  const pal = useContext(PalCtx), reg = useContext(RegCtx), g = useRef(), hov = useRef(false), pick = usePick(it, hov, g);
+  const target = useRef(new THREE.Vector3());
   target.current.set(it.p[0], it.p[1] || 0, it.p[2]);
   const color = useMemo(() => new THREE.Color(pal[it.c] || it.c), [pal, it.c]);
   // One material shared by the four parts, so colour changes blend over the whole piece.
@@ -311,11 +351,11 @@ function Piece({ it }) {
   mat.opacity = it.o ?? 1;
   const m = useMemo(() => ({ current: mat }), [mat]);
   usePop(it, g, target, reg);
-  useMotion(it, g, target, m, color, { glow: 0.5, fx: fxOf(pal), solid: true });
+  useMotion(it, g, target, m, color, { glow: 0.5, hov, hc: hoverColor(pal), fx: fxOf(pal), solid: true });
   const [haloOn, haloMounted] = useHalo(it);
   const s = it.size || 0.5;
   return (
-    <group ref={g} scale={1}>
+    <group ref={g} scale={1} {...pick}>
       <mesh position={[0, s * 0.12, 0]} castShadow material={mat}><cylinderGeometry args={[s * 0.42, s * 0.5, s * 0.24, 32]} /></mesh>
       <mesh position={[0, s * 0.62, 0]} castShadow material={mat}><cylinderGeometry args={[s * 0.16, s * 0.34, s * 0.8, 32]} /></mesh>
       <mesh position={[0, s * 1.08, 0]} castShadow material={mat}><cylinderGeometry args={[s * 0.32, s * 0.16, s * 0.2, 8]} /></mesh>

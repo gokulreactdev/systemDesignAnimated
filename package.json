@@ -14,7 +14,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node scripts/check-sims.mjs",
+    "check": "node scripts/check-sims.mjs && node scripts/check-hands.mjs && node scripts/check-predict.mjs",
     "icons": "node scripts/make-pictos.mjs"
   },
   "dependencies": {

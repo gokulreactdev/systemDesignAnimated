@@ -1,7 +1,9 @@
 import { App } from '../registry.js';
 import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, avg, pctl, pick, zipf, spark, PK3, nw3, map3, ROLE3, node3, edge3 } from './simkit.js';
 /* Moving Parts: system design lessons. Each simulation keeps its own clock so
-   pause and speed controls affect everything consistently. */
+   pause and speed controls affect everything consistently.
+   What the reader can do on the stage itself: hands() lists the items that can be tapped now and what
+   a tap does, click(id) does it, and drag(id, phase, x, z, W, D) follows an item marked `grab`. */
 (() => {
   'use strict';
   const { add, esc, ctl } = App;
@@ -22,45 +24,74 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, avg, pctl, pick, z
       legend: [['var(--red)', 'Request'], ['var(--slate)', 'Response']],
       mount(api) {
         const N = {
-          br: { id: 'br', label: 'Browser', x: 0, y: .5 }, dns: { id: 'dns', label: 'DNS', x: .24, y: 0 }, cdn: { id: 'cdn', label: 'CDN edge', x: .24, y: 1 },
-          lb: { id: 'lb', label: 'Balancer', x: .44, y: .5 }, app: { id: 'app', label: 'App server', x: .7, y: .5 }, ca: { id: 'ca', label: 'Cache', x: 1, y: .08 }, db: { id: 'db', label: 'Database', x: 1, y: .92 }
+          br: { id: 'br', label: 'Browser', x: 0, y: .5, click: true }, dns: { id: 'dns', label: 'DNS', x: .24, y: 0, click: true }, cdn: { id: 'cdn', label: 'CDN edge', x: .24, y: 1 },
+          lb: { id: 'lb', label: 'Balancer', x: .44, y: .5 }, app: { id: 'app', label: 'App server', x: .7, y: .5 }, ca: { id: 'ca', label: 'Cache', x: 1, y: .08, click: true }, db: { id: 'db', label: 'Database', x: 1, y: .92 }
         };
         const E = [['br', 'dns'], ['br', 'cdn'], ['br', 'lb'], ['lb', 'app'], ['app', 'ca'], ['app', 'db']];
         const net = Net();
-        let log = [], total = 0, busy = false, active = null, dnsWarm = false, cacheWarm = false, runs = 0;
+        let log = [], total = 0, busy = false, active = null, dnsWarm = false, cacheWarm = false, again = false;
         api.controls(B('go', 'Send request', true) + C('dns', 'DNS answer cached', false) + C('cache', 'Product already in cache', false), (k, v) => {
           if (k === 'go') run(); else if (k === 'dns') dnsWarm = v; else if (k === 'cache') cacheWarm = v;
         });
         function run() {
           if (busy) return;
-          busy = true; log = []; total = 0; runs++;
-          const st = [];
+          busy = true; log = []; total = 0;
+          const st = [], knewDns = dnsWarm;
+          let hit = false;
           if (!dnsWarm) st.push(['br', 'dns', 'Ask DNS: what is the IP address of shop.example.com?', 20, 'DNS lookup'], ['dns', 'br', 'DNS answers 203.0.113.7, the load balancer, with a time-to-live of 5 minutes.', 20, 'DNS answer']);
           st.push(['br', 'cdn', 'Fetch app.js and images from the nearest CDN edge.', 12, 'Static files: request'], ['cdn', 'br', 'The edge already has them, so the origin servers never see this traffic.', 12, 'Static files: response']);
           st.push(['br', 'lb', 'Open a TCP + TLS connection to the balancer and send GET /api/products/42.', 45, 'TCP + TLS + request'], ['lb', 'app', 'The balancer picks a healthy app server.', 1, 'Balancer to app'], ['app', 'ca', 'The app asks the cache for product:42.', 1, 'Cache lookup']);
-          if (cacheWarm) st.push(['ca', 'app', 'Cache hit: the product comes back from memory in under a millisecond.', 1, 'Cache hit']);
-          else st.push(['ca', 'app', 'Cache miss: the app has to ask the database.', 1, 'Cache miss'], ['app', 'db', 'SELECT * FROM products WHERE id = 42', 2, 'DB query'], ['db', 'app', 'The database finds the row through its primary-key index.', 8, 'DB result'], ['app', 'ca', 'Save the row in the cache for 10 minutes so the next request is fast.', 1, 'Cache fill']);
+          // What the cache holds is decided when the request gets there, so it can still change on the way.
+          st.push(() => (hit = cacheWarm) ? [['ca', 'app', 'Cache hit: the product comes back from memory in under a millisecond.', 1, 'Cache hit']]
+            : [['ca', 'app', 'Cache miss: the app has to ask the database.', 1, 'Cache miss'], ['app', 'db', 'SELECT * FROM products WHERE id = 42', 2, 'DB query'], ['db', 'app', 'The database finds the row through its primary-key index.', 8, 'DB result'], ['app', 'ca', 'Save the row in the cache for 10 minutes so the next request is fast.', 1, 'Cache fill']]);
           st.push(['app', 'lb', 'The app builds the JSON response: 200 OK.', 3, 'Build response'], ['lb', 'br', 'The response travels back and the browser renders the page.', 25, 'Response to browser']);
           let k = 0;
           const next = () => {
             if (k >= st.length) {
               busy = false; active = null;
-              api.say(`Done in about ${total} ms. ${dnsWarm && cacheWarm ? 'With DNS and data cached, most of the time is network distance.' : 'Send it again: the DNS answer and the product are cached now.'}`);
-              dnsWarm = cacheWarm = true; api.set('dns', true); api.set('cache', true);
+              api.say(`Done in about ${total} ms. ${knewDns && hit ? 'With DNS and data cached, most of the time is network distance.' : dnsWarm && cacheWarm ? 'Send it again: the DNS answer and the product are cached now.' : 'Send it again to see what the forgotten answer costs.'}`);
+              if (again) { again = false; run(); }
               return;
             }
+            if (typeof st[k] === 'function') st.splice(k, 1, ...st[k]());
             const [a, b, msg, ms, short] = st[k++];
             active = [a, b];
             api.say(msg);
-            net.send(N[a], N[b], { dur: 650 + ms * 10, cls: (b === 'br' || (a !== 'br' && (b === 'lb' || (b === 'app' && a !== 'lb')))) ? 'pk' : 'pk-r', done: () => { total += ms; log.push([short, ms]); next(); } });
+            net.send(N[a], N[b], { dur: 650 + ms * 10, cls: (b === 'br' || (a !== 'br' && (b === 'lb' || (b === 'app' && a !== 'lb')))) ? 'pk' : 'pk-r', done: () => {
+              total += ms; log.push([short, ms]);
+              if (short === 'DNS answer') { dnsWarm = true; api.set('dns', true); }
+              if (short === 'Cache fill') { cacheWarm = true; api.set('cache', true); }
+              next();
+            } });
           };
           next();
         }
-        run();
+        let fresh = true; // the first request leaves on the first tick, after a tour step has set DNS and the cache
         return {
-          tick: dt => net.tick(dt),
+          tick(dt) { if (fresh) { fresh = false; if (!busy) run(); } net.tick(dt); },
+          hands: () => [
+            { id: 'br', do: !busy ? 'Send a request' : again ? 'Cancel the next one' : 'Send one more after this' },
+            { id: 'dns', do: dnsWarm ? 'Make DNS forget' : 'Make DNS remember' },
+            { id: 'ca', do: cacheWarm ? 'Empty the cache' : 'Put the product in cache' }
+          ],
+          click(id) {
+            if (id === 'br') {
+              if (!busy) { run(); return; }
+              again = !again;
+              api.say(again ? 'One more request will leave as soon as this one is back.' : 'The waiting request is cancelled.');
+            }
+            if (id === 'dns') {
+              dnsWarm = !dnsWarm; api.set('dns', dnsWarm);
+              api.say(dnsWarm ? 'The DNS answer is remembered. The next request skips the lookup and saves about 40 ms.' : 'The DNS answer is forgotten. The next request has to look up the address first.');
+            }
+            if (id === 'ca') {
+              cacheWarm = !cacheWarm; api.set('cache', cacheWarm);
+              api.say(cacheWarm ? 'The product is in the cache. The next lookup there will be a hit.' : 'The cache is empty. The next lookup misses, and the app has to ask the database.');
+            }
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD);
+            N.br.sub = again ? '1 more waiting' : '';
             N.dns.sub = dnsWarm ? 'cached' : '';
             N.ca.sub = cacheWarm ? 'warm' : 'cold';
             const items = E.map(([a, b]) => edge3(N[a], N[b], active && ((active[0] === a && active[1] === b) || (active[0] === b && active[1] === a)) ? 'hot' : ''));
@@ -70,6 +101,7 @@ scene(W, DD) {
           packets: (W, DD) => net.pk3(map3(W, DD)),
           draw(W, H) {
             const w = nodeW(W), P = mapper(W, H, w, 34, 34);
+            N.br.sub = again ? '1 more waiting' : '';
             N.dns.sub = dnsWarm ? 'cached' : '';
             N.ca.sub = cacheWarm ? 'warm' : 'cold';
             let o = '';
@@ -102,7 +134,7 @@ scene(W, DD) {
       legend: [['var(--red)', 'Request'], ['var(--slate)', 'Response'], ['var(--gold)', 'Waiting in a server queue']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const U = { id: 'u', label: 'Users', x: 0, y: .5 }, LB = { id: 'lb', label: 'Balancer', x: .33, y: .5 };
+        const U = { id: 'u', label: 'Users', x: 0, y: .5, click: true }, LB = { id: 'lb', label: 'Balancer', x: .33, y: .5 };
         const SV = [0, 1, 2, 3].map(i => ({ id: 's' + i, label: 'Server ' + (i + 1), x: .74, y: i / 3, cap: 2, act: 0, q: [], done: 0, up: true, ep: 0, click: true }));
         let algo = 'rr', rate = 5, rr = 0, acc = 0, lat = [], errs = 0, slow = true;
         api.controls(S('algo', 'Algorithm', [['rr', 'Round robin'], ['lc', 'Least connections'], ['rand', 'Random'], ['hash', 'IP hash (sticky)']], 'rr') + R('rate', 'Requests / sec', 1, 12, 1, 5) + C('slow', 'Server 4 is slower', true), (k, v) => {
@@ -137,7 +169,9 @@ scene(W, DD) {
         }
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); acc += dt * rate / 1000; while (acc >= 1) { acc--; spawn(); } },
+          hands: () => [{ id: 'u', do: 'Send 10 more requests' }, ...SV.map(s => ({ id: s.id, do: (s.up ? 'Crash ' : 'Restart ') + s.label }))],
           click(id) {
+            if (id === 'u') { for (let i = 0; i < 10; i++) clk.after(i * 60, spawn); api.say('Ten extra requests arrive almost at once. The balancer has to find a place for all of them.'); return; }
             const s = SV.find(x => x.id === id);
             if (!s) return;
             s.up = !s.up;
@@ -147,7 +181,7 @@ scene(W, DD) {
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD, { r: 0.45 }), items = [edge3(U, LB)];
             SV.forEach(s => items.push(edge3(LB, s, s.up ? '' : 'cut')));
-            items.push(node3(U, P3, w), node3(LB, P3, w));
+            items.push(node3({ ...U, sub: errs ? errs + ' failed' : '' }, P3, w), node3(LB, P3, w));
             SV.forEach(s => {
               s.cls = s.up ? (s.q.length > 3 ? 'hot' : '') : 'down';
               s.sub = s.up ? `${s.act} of ${s.cap} busy` : 'down: click';
@@ -164,7 +198,7 @@ scene(W, DD) {
             const w = nodeW(W, 104), P = mapper(W, H, w, 34, 34);
             let o = line(P(U), P(LB));
             SV.forEach(s => (o += line(P(LB), P(s), s.up ? '' : 'cut')));
-            o += box(U, P(U), w) + box(LB, P(LB), w);
+            o += box({ ...U, sub: errs ? errs + ' failed' : '' }, P(U), w) + box(LB, P(LB), w);
             SV.forEach(s => {
               s.cls = s.up ? (s.q.length > 3 ? 'hot' : '') : 'down';
               s.sub = s.up ? `${s.act} of ${s.cap} busy` : 'down: click';
@@ -232,7 +266,7 @@ class Balancer:
       legend: [['var(--red)', 'Request / miss'], ['var(--slate)', 'Data returned'], ['var(--gold)', 'Cache write']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const APP = { id: 'app', label: 'App server', x: 0, y: .5 }, CA = { id: 'ca', label: 'Cache', x: .7, y: 0 }, DB = { id: 'db', label: 'Database', x: .7, y: 1 };
+        const APP = { id: 'app', label: 'App server', x: 0, y: .5, click: true }, CA = { id: 'ca', label: 'Cache', x: .7, y: 0 }, DB = { id: 'db', label: 'Database', x: .7, y: 1 };
         const KEYS = 'ABCDEFGHIJ'.split('');
         let cap = 4, policy = 'lru', rate = 3, dist = 'skew', acc = 0, hits = 0, misses = 0, lat = [], dbT = [], evicted = null;
         let E = [];
@@ -244,8 +278,9 @@ class Balancer:
           if (k === 'cap') { cap = v; while (E.length > cap) evict(); hits = misses = 0; }
           if (k === 'dist') { dist = v; hits = misses = 0; }
           if (k === 'rate') rate = v;
-          if (k === 'flush') { E = []; hits = misses = 0; api.say('Cache flushed. Every request misses until it warms up again: this "cold start" is why flushing a big cache in production can knock over the database.', true); }
+          if (k === 'flush') flush();
         });
+        function flush() { E = []; hits = misses = 0; api.say('Cache flushed. Every request misses until it warms up again: this "cold start" is why flushing a big cache in production can knock over the database.', true); }
         const victim = () => {
           const by = { lru: (a, b) => a.t - b.t, lfu: (a, b) => a.f - b.f || a.t - b.t, fifo: (a, b) => a.ins - b.ins }[policy];
           return E.slice().sort(by)[0];
@@ -257,8 +292,9 @@ class Balancer:
           if (E.length >= cap) evict();
           E.push({ k, f: 1, t: clk.t, ins: clk.t, flash: clk.t + 700 });
         }
-        function req() {
-          const k = KEYS[dist === 'skew' ? skewPick() : Math.floor(Math.random() * KEYS.length)];
+        const RARE = KEYS[KEYS.length - 1];
+        function req(key) {
+          const k = key || KEYS[dist === 'skew' ? skewPick() : Math.floor(Math.random() * KEYS.length)];
           counts[k]++;
           net.send(APP, CA, { dur: 420, cls: 'pk-r', label: 'get ' + k, done: () => {
             const e = E.find(x => x.k === k);
@@ -273,19 +309,30 @@ class Balancer:
         }
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); acc += dt * rate / 1000; while (acc >= 1) { acc--; req(); } dbT = dbT.filter(t => t > clk.t - 5000); },
+          // Every cached key can be tapped; only the first six (the popular ones) get a button, to keep the row short.
+          hands: () => [{ id: 'app', do: `Ask for key ${RARE}` }, ...(E.length ? [{ id: 'ca', do: 'Flush the cache' }] : []), ...E.map(e => e.k).sort().slice(0, 6).map(k => ({ id: 'ck-' + k, do: 'Evict key ' + k }))],
+          click(id) {
+            if (id === 'app') { api.say(`The app asks for key ${RARE}. ${E.some(e => e.k === RARE) ? 'It is in the cache, so this is quick.' : `It is not in the cache, so the database has to answer. Then ${RARE} takes a slot${E.length >= cap ? ', and another key has to leave' : ''}.`}`); req(RARE); return; }
+            if (id === 'ca') { if (E.length) flush(); else api.say('The cache is empty already.'); return; }
+            const e = E.find(x => 'ck-' + x.k === id);
+            if (!e) return;
+            E = E.filter(x => x !== e);
+            evicted = { k: e.k, until: clk.t + 1400 };
+            api.say(`You took key ${e.k} out of the cache. The next request for ${e.k} misses and has to go to the database.`);
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD, { t: 0.4 }), items = [edge3(APP, CA), edge3(APP, DB)];
             items.push(node3(APP, P3, w), node3({ ...DB, sub: `${(dbT.length / 5).toFixed(1)} queries/s` }, P3, w));
             const c = P3(CA), slot = Math.max(0.42, Math.min(0.85, Math.min(W * 0.5, 6) / cap - 0.14)), pw = cap * (slot + 0.14) + 0.5, pd = slot + 0.85;
             const cx = Math.min(W / 2 - pw / 2 - 0.1, c[0]), z = c[2];
-            items.push({ t: 'block', k: 'n-ca', p: [cx, 0, z], s: [pw, 0.16, pd], c: 'panel', noPop: true });
+            items.push({ t: 'block', k: 'n-ca', pid: 'ca', pick: true, p: [cx, 0, z], s: [pw, 0.16, pd], c: 'panel', noPop: true });
             items.push({ t: 'text', k: 'ca-l', p: [cx - pw / 2 + 0.2, 0.18, z - pd / 2 + 0.24], text: `Cache, ${{ lru: 'LRU', lfu: 'LFU', fifo: 'FIFO' }[policy]}`, size: 0.24, c: 'ink', flat: true, ax: 'left' });
             items.push({ t: 'text', k: 'ca-r', p: [cx + pw / 2 - 0.2, 0.18, z - pd / 2 + 0.24], text: 'next out', size: 0.2, c: 'muted', flat: true, ax: 'right' });
             const order = E.slice().sort({ lru: (a, b) => b.t - a.t, lfu: (a, b) => b.f - a.f || b.t - a.t, fifo: (a, b) => b.ins - a.ins }[policy]);
             for (let i = 0; i < cap; i++) {
               const e = order[i], x = cx - pw / 2 + 0.25 + slot / 2 + i * (slot + 0.14), zz = z + 0.16;
               items.push({ t: 'tile', k: 'slot' + i, p: [x, 0.165, zz], s: [slot, slot], c: 'dim' });
-              if (e) items.push({ t: 'block', k: 'ck-' + e.k, p: [x, 0.16, zz], s: [slot * 0.86, slot * 0.72, slot * 0.86], c: e.flash > clk.t ? 'act' : 'slate', glow: e.flash > clk.t, label: e.k, sub: policy === 'lfu' ? 'used ' + e.f : undefined, fs: slot * 0.34 });
+              if (e) items.push({ t: 'block', k: 'ck-' + e.k, pid: 'ck-' + e.k, pick: true, p: [x, 0.16, zz], s: [slot * 0.86, slot * 0.72, slot * 0.86], c: e.flash > clk.t ? 'act' : 'slate', glow: e.flash > clk.t, label: e.k, sub: policy === 'lfu' ? 'used ' + e.f : undefined, fs: slot * 0.34 });
             }
             if (evicted && evicted.until > clk.t) items.push({ t: 'text', k: 'evict', nofit: true, p: [cx, 1.25, z + pd / 2], text: `evicted ${evicted.k}`, size: 0.28, c: 'red', bill: true });
             return { items };
@@ -296,13 +343,14 @@ scene(W, DD) {
             let o = line(P(APP), P(CA)) + line(P(APP), P(DB));
             o += box(APP, P(APP), w) + box({ ...DB, sub: `${(dbT.length / 5).toFixed(1)} queries/s` }, P(DB), w);
             const c = P(CA), slot = Math.max(24, Math.min(40, (Math.min(W * .55, 400) - 24) / cap - 6)), pw = cap * (slot + 6) + 18, ph = slot + 50, x0 = Math.min(W - pw - 6, Math.max(6, c.x - pw / 2)), y0 = c.y - ph / 2;
-            o += `<rect class="panel" x="${x0}" y="${y0}" width="${pw}" height="${ph}" rx="10"/>` + T(x0 + 12, y0 + 20, `Cache, ${{ lru: 'LRU', lfu: 'LFU', fifo: 'FIFO' }[policy]}`, 'nl', 'start') + T(x0 + pw - 12, y0 + 20, 'next out →', 'mut', 'end');
+            o += `<rect class="panel" data-id="ca" style="cursor:pointer" x="${x0}" y="${y0}" width="${pw}" height="${ph}" rx="10"/>` + T(x0 + 12, y0 + 20, `Cache, ${{ lru: 'LRU', lfu: 'LFU', fifo: 'FIFO' }[policy]}`, 'nl', 'start') + T(x0 + pw - 12, y0 + 20, 'next out →', 'mut', 'end');
             const order = E.slice().sort({ lru: (a, b) => b.t - a.t, lfu: (a, b) => b.f - a.f || b.t - a.t, fifo: (a, b) => b.ins - a.ins }[policy]);
             for (let i = 0; i < cap; i++) {
               const e = order[i], x = x0 + 12 + i * (slot + 6), y = y0 + 32;
               const k = !e ? 'slot' : e.flash > clk.t ? 'slot-new' : 'slot-k';
+              if (e) o += `<g data-id="ck-${e.k}" style="cursor:pointer">`;
               o += `<rect class="${k}" x="${x}" y="${y}" width="${slot}" height="${slot}" rx="6"/>`;
-              if (e) o += T(x + slot / 2, y + slot / 2 + 5, e.k, 'on', 'middle', 'font-weight:700;font-size:15px') + (policy === 'lfu' ? T(x + slot - 4, y + slot - 4, e.f, 'on', 'end', 'font-size:13px') : '');
+              if (e) o += T(x + slot / 2, y + slot / 2 + 5, e.k, 'on', 'middle', 'font-weight:700;font-size:15px') + (policy === 'lfu' ? T(x + slot - 4, y + slot - 4, e.f, 'on', 'end', 'font-size:13px') : '') + '</g>';
             }
             if (evicted && evicted.until > clk.t) o += T(x0 + pw / 2, y0 + ph + 20, `evicted ${evicted.k}`, 'pl halo', 'middle', 'fill:var(--red)');
             return o + net.draw(P);
@@ -368,7 +416,7 @@ def get_product(cache, db, product_id):    # cache-aside
         const clk = Clock(), net = Net();
         const O = { id: 'o', label: 'Origin', sub: 'Virginia', x: .5, y: .5 };
         const RG = [['Paris', 45, 0, 0, .27, .27], ['Tokyo', 85, 1, 0, .73, .27], ['São Paulo', 60, 0, 1, .27, .73], ['Sydney', 105, 1, 1, .73, .73]].map(([name, ms, ux, uy, ex, ey], i) => ({
-          name, ms, u: { id: 'u' + i, label: name, sub: 'users', x: ux, y: uy }, e: { id: 'e' + i, label: 'Edge', x: ex, y: ey }, cache: new Map(), lat: []
+          name, ms, u: { id: 'u' + i, label: name, sub: 'users', x: ux, y: uy, click: true }, e: { id: 'e' + i, label: 'Edge', x: ex, y: ey }, cache: new Map(), coming: 0, got: 0, lat: []
         }));
         const FILES = ['logo.png', 'app.js', 'hero.jpg', 'font.woff2', 'video.mp4', 'style.css'];
         const fp = zipf(FILES.length, 1);
@@ -379,31 +427,50 @@ def get_product(cache, db, product_id):    # cache-aside
           if (k === 'ttl') ttl = v * 1000;
           if (k === 'purge') { RG.forEach(r => r.cache.clear()); api.say('Purged. Every edge must refetch from the origin: deploys that purge everything cause a brief load spike.', true); }
         });
-        const rec = (r, ms) => { r.lat.push(ms); if (r.lat.length > 20) r.lat.shift(); };
-        function req() {
-          const r = pick(RG), f = FILES[fp()], far = 300 + r.ms * 6;
+        const rec = (r, ms) => { r.u.sub = `file ${++r.got}: ${ms} ms`; r.lat.push(ms); if (r.lat.length > 20) r.lat.shift(); };
+        const liveIn = r => [...r.cache.values()].filter(t => t > clk.t).length;
+        // `tell` explains the result when the reader sent this request by hand.
+        function req(r = pick(RG), tell = () => {}) {
+          const f = FILES[fp()], far = 300 + r.ms * 6;
           if (!on) {
             originT.push(clk.t);
-            net.send(r.u, O, { dur: far, cls: 'pk-r', done: () => net.send(O, r.u, { dur: far, cls: 'pk-g', done: () => rec(r, 2 * r.ms + 10) }) });
+            net.send(r.u, O, { dur: far, cls: 'pk-r', done: () => net.send(O, r.u, { dur: far, cls: 'pk-g', done: () => { rec(r, 2 * r.ms + 10); tell(`${r.name} got ${f} all the way from Virginia: ${2 * r.ms + 10} ms.`); } }) });
             return;
           }
           net.send(r.u, r.e, { dur: 280, cls: 'pk-r', done: () => {
             const exp = r.cache.get(f);
-            if (exp && exp > clk.t) { hits++; net.send(r.e, r.u, { dur: 280, cls: 'pk', done: () => rec(r, 12) }); }
+            if (exp && exp > clk.t) { hits++; net.send(r.e, r.u, { dur: 280, cls: 'pk', done: () => { rec(r, 12); tell(`The ${r.name} edge had a copy of ${f}: only 12 ms.`); } }); }
             else {
               miss++; originT.push(clk.t);
-              net.send(r.e, O, { dur: far - 200, cls: 'pk-r', label: 'miss', done: () => net.send(O, r.e, { dur: far - 200, cls: 'pk-g', label: f, done: () => { r.cache.set(f, clk.t + ttl); net.send(r.e, r.u, { dur: 280, cls: 'pk', done: () => rec(r, 2 * r.ms + 22) }); } }) });
+              net.send(r.e, O, { dur: far - 200, cls: 'pk-r', label: 'miss', done: () => net.send(O, r.e, { dur: far - 200, cls: 'pk-g', label: f, done: () => { r.cache.set(f, clk.t + ttl); net.send(r.e, r.u, { dur: 280, cls: 'pk', done: () => { rec(r, 2 * r.ms + 22); tell(`The ${r.name} edge had no fresh copy of ${f}, so it came from Virginia: ${2 * r.ms + 22} ms. The next reader gets it from the edge.`); } }); } }) });
             }
           } });
         }
+        // Push instead of pull: the edge fetches every file before anyone asks for it.
+        function fill(r) {
+          FILES.forEach(f => {
+            r.coming++; originT.push(clk.t);
+            net.send(r.e, O, { dur: 100 + r.ms * 6, cls: 'pk-r', done: () => net.send(O, r.e, { dur: 100 + r.ms * 6, cls: 'pk-g', label: f, done: () => { r.coming--; r.cache.set(f, clk.t + ttl); } }) });
+          });
+        }
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); acc += dt * rate / 1000; while (acc >= 1) { acc--; req(); } originT = originT.filter(t => t > clk.t - 5000); },
+          hands: () => [...RG.map(r => ({ id: r.u.id, do: 'Open a file in ' + r.name })), ...(on ? RG.filter(r => liveIn(r) || !r.coming).map(r => ({ id: r.e.id, do: (liveIn(r) ? 'Purge ' : 'Fill ') + r.name + ' edge' })) : [])],
+          click(id) {
+            const r = RG.find(x => x.u.id === id || x.e.id === id);
+            if (!r) return;
+            if (id === r.u.id) { api.say(`A reader in ${r.name} asks for a file${on ? '. The nearest edge looks for a copy first.' : '. With the CDN off, the request goes all the way to Virginia.'}`); req(r, api.say); return; }
+            if (!on) { api.say('The CDN is off, so this edge is not used.'); return; }
+            if (liveIn(r)) { r.cache.clear(); api.say(`The ${r.name} edge is empty. Its next readers wait for Virginia, and the other cities notice nothing.`); }
+            else if (r.coming) api.say('The copies are already on their way.');
+            else { fill(r); api.say(`The ${r.name} edge fetches all ${FILES.length} files before anyone asks. This is called warming the cache: the first reader does not have to wait.`); }
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [];
             RG.forEach(r => items.push(edge3(r.u, r.e, on ? '' : 'dash'), edge3(r.e, O, 'dash')));
             RG.forEach(r => {
-              const live = [...r.cache.values()].filter(t => t > clk.t).length;
-              items.push(node3(r.u, P3, w), node3({ ...r.e, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off', aside: true }, P3, w));
+              const live = liveIn(r);
+              items.push(node3(r.u, P3, w), node3({ ...r.e, click: on, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off', aside: true }, P3, w));
               const p = P3(r.e);
               for (let k = 0; k < (on ? live : 0); k++) items.push({ t: 'block', k: `cf-${r.e.id}-${k}`, nofit: true, p: [p[0] + w * 0.16 + (k % 2) * 0.27, 0.6 + Math.floor(k / 2) * 0.23, p[2]], s: [0.22, 0.22, 0.22], c: 'slate', glow: true, plain: true });
             });
@@ -416,8 +483,8 @@ scene(W, DD) {
             let o = '';
             RG.forEach(r => { o += line(P(r.u), P(r.e), on ? '' : 'dash') + line(P(r.e), P(O), 'dash'); });
             RG.forEach(r => {
-              const live = [...r.cache.values()].filter(t => t > clk.t).length;
-              o += box(r.u, P(r.u), w) + box({ ...r.e, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off' }, P(r.e), w);
+              const live = liveIn(r);
+              o += box(r.u, P(r.u), w) + box({ ...r.e, click: on, cls: on ? '' : 'soft', sub: on ? `${live} file${live === 1 ? '' : 's'} cached` : 'off' }, P(r.e), w);
             });
             o += box({ ...O, cls: 'prim' }, P(O), w);
             return o + net.draw(P);
@@ -454,11 +521,11 @@ scene(W, DD) {
       legend: [['var(--red)', 'Write / read request'], ['var(--gold)', 'Replication'], ['var(--slate)', 'Reply']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const WR = { id: 'w', label: 'Writer', sub: 'app', x: 0, y: .12 }, RD = { id: 'r', label: 'Reader', sub: 'app', x: 0, y: .88 };
+        const WR = { id: 'w', label: 'Writer', sub: 'app', x: 0, y: .12, click: true }, RD = { id: 'r', label: 'Reader', sub: 'app', x: 0, y: .88, click: true };
         const D = [{ id: 'd0', label: 'DB 1', x: .45, y: .5, role: 'primary', ver: 0, up: true, click: true }, { id: 'd1', label: 'DB 2', x: 1, y: .1, role: 'replica', ver: 0, up: true, click: true }, { id: 'd2', label: 'DB 3', x: 1, y: .9, role: 'replica', ver: 0, up: true, click: true }];
-        let mode = 'async', lag = 1200, auto = true, acked = 0, stale = 0, reads = 0, lost = 0, errs = 0, wlat = [], tw = 0, tr = 0, failing = false;
+        let mode = 'async', lag = 1200, auto = true, acked = 0, stale = 0, reads = 0, lost = 0, errs = 0, wlat = [], tw = 0, tr = 0, failing = false, term = 0, got = 0;
         api.controls(S('mode', 'Replication', [['async', 'Asynchronous'], ['sync', 'Synchronous']], 'async') + R('lag', 'Replication delay', 0, 3000, 250, 1200, ' ms') + C('auto', 'Automatic traffic', true) + B('w', 'Write') + B('r', 'Read') + B('kill', 'Crash primary'), (k, v) => {
-          if (k === 'mode') { mode = v; wlat = []; api.say(v === 'sync' ? 'Synchronous: the primary waits for both replicas before saying "ok". No lost writes, slower writes, and a dead replica blocks writing.' : 'Asynchronous: the primary says "ok" at once and copies in the background. Fast, but replicas lag and a crash can lose recent writes.'); }
+          if (k === 'mode') { mode = v; wlat = []; api.say(v === 'sync' ? 'Synchronous: the primary waits for both replicas before saying "ok". No lost writes, but slower ones, and a write gets no "ok" if a replica dies while the primary waits for it.' : 'Asynchronous: the primary says "ok" at once and copies in the background. Fast, but replicas lag and a crash can lose recent writes.'); }
           if (k === 'lag') lag = v;
           if (k === 'auto') auto = v;
           if (k === 'w') write();
@@ -473,32 +540,34 @@ scene(W, DD) {
           net.send(WR, p, { dur: 450, cls: 'pk-r', label: 'write', done: () => {
             if (!p.up || p.role !== 'primary') { errs++; net.send(p, WR, { dur: 450, cls: 'pk-x', label: 'failed' }); return; }
             const v = ++p.ver, reps = D.filter(d => d !== p && d.up && d.role === 'replica');
+            const mine = term;
             let need = reps.length;
             const ack = () => { acked = Math.max(acked, v); wlat.push(clk.t - t0); if (wlat.length > 20) wlat.shift(); net.send(p, WR, { dur: 450, cls: 'pk', label: 'ok v' + v }); };
             reps.forEach(rp => net.send(p, rp, { dur: 500 + lag, cls: 'pk-g', label: 'v' + v, done: () => {
-              if (!rp.up) return;
+              if (!rp.up || term !== mine) return; // a new primary is in charge: late copies from the old one no longer count
               rp.ver = Math.max(rp.ver, v);
-              if (mode === 'sync') net.send(rp, p, { dur: 350, cls: 'pk', label: 'ack', done: () => { if (--need === 0 && p.up) ack(); } });
+              if (mode === 'sync') net.send(rp, p, { dur: 350, cls: 'pk', label: 'ack', done: () => { if (--need === 0 && prim() === p && term === mine) ack(); } });
             } }));
             if (mode === 'async' || !reps.length) ack();
           } });
         }
-        function read() {
+        function read(tell = () => {}) {
           const c = D.filter(d => d.up && d.role === 'replica');
           const d = c.length ? pick(c) : prim();
-          if (!d) { errs++; return; }
+          if (!d) { errs++; tell('No database is up, so the read fails.', true); return; }
           net.send(RD, d, { dur: 420, cls: 'pk-r', label: 'read', done: () => {
-            if (!d.up) { errs++; return; }
+            if (!d.up) { errs++; tell(`${d.label} crashed before it could answer.`, true); return; }
             reads++;
-            const st = d.ver < acked;
+            const st = d.ver < acked, ver = d.ver;
             if (st) stale++;
-            net.send(d, RD, { dur: 420, cls: st ? 'pk-x' : 'pk', label: (st ? 'stale v' : 'v') + d.ver });
+            tell(st ? `${d.label} answers v${d.ver}, but v${acked} is already confirmed. That is a stale read.` : `${d.label} answers v${d.ver}, which is up to date.`, st);
+            net.send(d, RD, { dur: 420, cls: st ? 'pk-x' : 'pk', label: (st ? 'stale v' : 'v') + d.ver, done: () => { RD.sub = `read ${++got}: ${st ? 'old ' : ''}v${ver}`; } });
           } });
         }
         function crash(d) {
           d.up = false;
           if (d.role === 'primary') { failing = true; api.say(`${d.label}, the primary, crashed. Writes fail while the cluster notices and elects a new primary…`, true); clk.after(1800, promote); }
-          else api.say(`${d.label} crashed. Reads move to the remaining replica.${mode === 'sync' ? ' In synchronous mode every write now waits for it: that is the price of sync replication.' : ''}`, mode === 'sync');
+          else api.say(`${d.label} crashed. ${D.some(x => x.up && x.role !== 'primary') ? 'Reads move to the remaining replica.' : 'Reads now go to the primary.'}${mode === 'sync' ? ' A synchronous write that was waiting for it never gets its "ok".' : ''}`, mode === 'sync');
         }
         function promote() {
           failing = false;
@@ -507,6 +576,7 @@ scene(W, DD) {
           if (!c) { api.say('Every database is down.', true); return; }
           D.forEach(x => { if (x.role === 'primary') x.role = 'replica'; });
           c.role = 'primary';
+          term++;
           const l = Math.max(0, acked - c.ver);
           lost += l;
           api.say(`Failover: ${c.label} had the newest data (v${c.ver}) and is now the primary. ${l ? `${l} write${l > 1 ? 's' : ''} the client was told succeeded never reached it and ${l > 1 ? 'are' : 'is'} lost.` : 'No acknowledged write was lost.'}`, l > 0);
@@ -517,14 +587,19 @@ scene(W, DD) {
             clk.tick(dt); net.tick(dt);
             if (auto) { tw += dt; tr += dt; if (tw > 1600) { tw = 0; write(); } if (tr > 750) { tr = 0; read(); } }
           },
+          hands: () => [{ id: 'w', do: 'Write a new version' }, { id: 'r', do: 'Read from a copy' }, ...D.map(d => ({ id: d.id, do: !d.up ? 'Restart ' + d.label : d.role === 'primary' ? `Crash ${d.label}, the primary` : 'Crash ' + d.label }))],
           click(id) {
+            if (id === 'w') { const p = prim(); if (p) api.say(`A write goes to ${p.label}, the primary. ${mode === 'sync' ? 'It says "ok" after the replicas have it too.' : 'It says "ok" at once, and the gold copies follow.'}`); write(); return; }
+            if (id === 'r') { read(api.say); return; }
             const d = D.find(x => x.id === id);
             if (!d) return;
             if (d.up) { crash(d); return; }
             d.up = true;
             const p = prim();
             if (p && p !== d) { d.role = 'replica'; d.ver = p.ver; api.say(`${d.label} restarted, copied a fresh snapshot from the primary and rejoined as a replica.`); }
-            else if (!p && !failing) promote();
+            else if (p) { D.forEach(x => { x.ver = Math.min(x.ver, d.ver); }); api.say(`${d.label} is back before a new primary was chosen, so it stays in charge.`); }
+            else if (failing) api.say(`${d.label} is back and can take part in choosing the new primary.`);
+            else promote();
           },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD, { t: 0.2 }), p = prim(), items = [];
@@ -591,25 +666,27 @@ scene(W, DD) {
       mount(api) {
         const clk = Clock();
         const KEYS = Array.from({ length: 48 }, (_, i) => 'user:' + (i + 1)).map(k => ({ k, a: fmix(k) }));
-        let servers = [{ n: 'S1', c: 0 }, { n: 'S2', c: 1 }, { n: 'S3', c: 2 }], nid = 3, v = 1, pts = [], own = {}, moved = {}, last = null;
+        let servers = [{ n: 'S1', c: 0 }, { n: 'S2', c: 1 }, { n: 'S3', c: 2 }], nid = 3, v = 1, pts = [], own = {}, moved = {}, last = null, held = null;
+        const place = {}; // where the reader dropped a server; used while each server has one point
         // The prefix is a salt picked so the first servers do not land on top of each other.
-        const build = () => { pts = servers.flatMap(s => Array.from({ length: v }, (_, i) => ({ s, a: fmix('ring1373:' + s.n + '#' + i), i }))).sort((x, y) => x.a - y.a); };
+        const build = () => { pts = servers.flatMap(s => Array.from({ length: v }, (_, i) => ({ s, a: v === 1 && place[s.n] != null ? place[s.n] : fmix('ring1373:' + s.n + '#' + i), i }))).sort((x, y) => x.a - y.a); };
         const ownerOf = a => { for (const p of pts) if (p.a >= a) return p.s; return pts[0].s; };
         const assign = () => { const o = {}; KEYS.forEach(x => (o[x.k] = ownerOf(x.a).n)); return o; };
         const modN = list => { const o = {}; const names = list.map(s => s.n); KEYS.forEach(x => (o[x.k] = names[Math.floor(x.a * 4294967296) % names.length])); return o; };
         build(); own = assign();
         function change(fn, what) {
           const beforeRing = own, beforeMod = modN(servers);
-          fn(); build(); own = assign();
+          fn(); build(); own = assign(); held = null;
           const afterMod = modN(servers);
           let ring = 0, mod = 0;
           KEYS.forEach(x => { if (beforeRing[x.k] !== own[x.k]) { ring++; moved[x.k] = clk.t + 1800; } if (beforeMod[x.k] !== afterMod[x.k]) mod++; });
           last = { what, ring, mod };
           api.say(`${what}: the ring moved ${ring} of ${KEYS.length} keys (${Math.round(ring / KEYS.length * 100)}%). Plain "hash mod N" would have moved ${mod} (${Math.round(mod / KEYS.length * 100)}%).`);
         }
+        const ringR = (W, D) => Math.max(1.8, Math.min(W, D) / 2 - 0.9);
         const addS = () => {
           if (servers.length >= 6) { api.say('Six servers is the most this demo draws.', true); return; }
-          const used = new Set(servers.map(s => s.c)), c = [0, 1, 2, 3, 4, 5].find(x => !used.has(x));
+          const c = freeC();
           change(() => servers.push({ n: 'S' + (++nid), c }), `Added S${nid + 1}`);
         };
         const rmS = n => {
@@ -620,13 +697,44 @@ scene(W, DD) {
         api.controls(B('add', 'Add server', true) + B('rm', 'Remove a server') + S('v', 'Virtual nodes per server', [['1', '1'], ['3', '3'], ['10', '10'], ['50', '50']], '1'), (k, val) => {
           if (k === 'add') addS();
           if (k === 'rm') rmS();
-          if (k === 'v') { v = +val; build(); own = assign(); last = null; api.say(v === 1 ? 'One point per server: arcs are uneven, so some servers own far more keys than others.' : `${v} points per server: each server's share is spread around the ring, so load evens out and a leaving server's keys scatter across all the others.`); }
+          if (k === 'v') { v = +val; held = null; build(); own = assign(); last = null; api.say(v === 1 ? 'One point per server: arcs are uneven, so some servers own far more keys than others.' : `${v} points per server: each server's share is spread around the ring, so load evens out and a leaving server's keys scatter across all the others.`); }
         });
+        const freeC = () => { const used = new Set(servers.map(s => s.c)); return [0, 1, 2, 3, 4, 5].find(x => !used.has(x)); };
+        // Puts a server on the ring at angle `a` (0 to 1, clockwise from the top), at least `gap` away from the others.
+        function put(n, a, gap) {
+          const others = pts.filter(p => p.s.n !== n).map(p => p.a);
+          for (let i = 0; i < 12; i++) {
+            const hit = others.find(b => { const d = Math.abs(a - b); return Math.min(d, 1 - d) < gap; });
+            if (hit == null) break;
+            a = (hit + gap * 1.01) % 1;
+          }
+          const was = own;
+          place[n] = a; build(); own = assign();
+          KEYS.forEach(x => { if (was[x.k] !== own[x.k]) moved[x.k] = clk.t + 900; });
+        }
         return {
           tick: dt => clk.tick(dt),
-          click(id) { if (id.startsWith('srv-')) rmS(id.slice(4)); },
+          hint: 'Drag a server around the ring (1 virtual node each).',
+          hands: () => [...(servers.length < 6 ? [{ id: 'add', do: `Add S${nid + 1} to the ring` }] : []), ...(servers.length > 2 ? servers.map(s => ({ id: 'srv-' + s.n, do: 'Remove ' + s.n })) : [])],
+          click(id) { if (id === 'add') addS(); else if (id.startsWith('srv-')) rmS(id.slice(4)); },
+          drag(id, phase, x, z, W, D) {
+            const n = id.startsWith('srv-') ? id.slice(4) : '', p = pts.find(q => q.s.n === n);
+            if (v !== 1 || !p || !isFinite(x) || !isFinite(z)) { held = null; return; }
+            if (phase === 'start' || !held || held.n !== n) held = { n, own, a: p.a };
+            if (phase === 'cancel') { put(n, held.a, 0); held = null; return; }
+            // The pointer may be anywhere on the floor; only its direction from the middle counts.
+            put(n, (Math.atan2(z, x) / (2 * Math.PI) + 1.25) % 1, phase === 'end' ? 0.022 : 0.0005);
+            if (phase === 'end') {
+              const ring = KEYS.filter(q => held.own[q.k] !== own[q.k]).length;
+              held = null;
+              last = { ring };
+              api.say(ring ? `${n} moved: ${ring} of ${KEYS.length} keys changed hands (${Math.round(ring / KEYS.length * 100)}%). The other ${KEYS.length - ring} stayed where they were.` : `${n} moved, but it passed no keys, so nothing changed hands.`);
+            }
+            const t = place[n] * 2 * Math.PI - Math.PI / 2, Rr = ringR(W, D);
+            return [Rr * Math.cos(t), Rr * Math.sin(t)]; // keep the held server on the ring
+          },
 scene(W, DD) {
-            const Rr = Math.max(1.8, Math.min(W, DD) / 2 - 0.9), OC = ['red', 'slate', 'gold', 'c3', 'c4', 'c5'];
+            const Rr = ringR(W, DD), OC = ['red', 'slate', 'gold', 'c3', 'c4', 'c5'];
             const XY = (a, r, y = 0) => { const t = a * 2 * Math.PI - Math.PI / 2; return [r * Math.cos(t), y, r * Math.sin(t)]; };
             const items = [];
             pts.forEach((p, i) => {
@@ -643,10 +751,11 @@ scene(W, DD) {
             });
             pts.forEach(p => {
               const big = p.i === 0;
-              items.push({ t: 'ball', k: `sp-${p.s.n}-${p.i}`, p: XY(p.a, Rr, big ? 0.3 : 0.17), r: big ? 0.27 : 0.13, c: OC[p.s.c], pick: true, pid: 'srv-' + p.s.n, glow: true, top: big ? p.s.n : undefined, ts: 0.32 });
+              items.push({ t: 'ball', k: `sp-${p.s.n}-${p.i}`, p: XY(p.a, Rr, big ? 0.3 : 0.17), r: big ? 0.27 : 0.13, c: OC[p.s.c], pick: true, grab: v === 1 || undefined, pid: 'srv-' + p.s.n, glow: true, top: big ? p.s.n : undefined, ts: 0.32 });
             });
             items.push({ t: 'text', k: 'cs', p: [0, 0.02, -0.25], text: `${servers.length} servers`, size: 0.44, c: 'ink', flat: true });
             items.push({ t: 'text', k: 'ck', p: [0, 0.02, 0.4], text: `${KEYS.length} keys`, size: 0.3, c: 'muted', flat: true });
+            if (servers.length < 6) items.push({ t: 'block', k: 'spare', pid: 'add', pick: true, p: [0, 0, 1.15], s: [1.3, 0.34, 0.5], c: OC[freeC()], label: `spare S${nid + 1}`, fs: 0.24 });
             return { items };
           },
           packets: () => [],
@@ -675,6 +784,7 @@ scene(W, DD) {
               o += '</g>';
             });
             o += T(cx, cy - 6, `${servers.length} servers`, 'big') + T(cx, cy + 14, `${KEYS.length} keys`, 'mut');
+            if (servers.length < 6) o += `<g data-id="add" style="cursor:pointer"><rect x="${cx - 46}" y="${cy + 26}" width="92" height="26" rx="13" style="fill:${OCOL[freeC()]}"/>` + T(cx, cy + 44, `spare S${nid + 1}`, 'on', 'middle', 'font-weight:600') + '</g>';
             return o;
           },
           stats() {
@@ -684,8 +794,8 @@ scene(W, DD) {
             const mx = Math.max(...Object.values(cnt)), fair = KEYS.length / servers.length;
             return servers.map(s => meter(s.n, cnt[s.n] / mx, cnt[s.n] + ' keys', false, OCOL[s.c])).join('') +
               `<p class="note">A fair share would be ${fair.toFixed(1)} keys each. The busiest server holds ${(mx / fair).toFixed(1)}× that.</p>` +
-              (last ? `<div class="kpis">${kpi('Moved (ring)', last.ring, 'good')}${kpi('Moved (mod N)', last.mod, 'bad')}</div>` : '') +
-              '<p class="note">Click a server on the ring to remove it.</p>';
+              (last ? `<div class="kpis">${kpi('Moved (ring)', last.ring, 'good')}${last.mod == null ? '' : kpi('Moved (mod N)', last.mod, 'bad')}</div>` : '') +
+              `<p class="note">${v === 1 ? 'Drag a server around the ring, or tap it to remove it.' : 'Tap a server on the ring to remove it.'}</p>`;
           }
         };
       }
@@ -748,18 +858,17 @@ print(ring.get("user:42"))` }
       legend: [['var(--red)', 'New message'], ['var(--gold)', 'Delivered to consumer'], ['var(--slate)', 'Acknowledged']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const PR = [{ id: 'p1', label: 'Producer 1', x: 0, y: .2 }, { id: 'p2', label: 'Producer 2', x: 0, y: .8 }], Q = { id: 'q', label: 'Queue', x: .42, y: .5 };
-        const CS = Array.from({ length: 5 }, (_, i) => ({ id: 'c' + i, label: 'Consumer ' + (i + 1), x: 1, y: .5, busy: null, fetching: false, down: false, start: 0, click: true }));
+        const PR = [{ id: 'p1', label: 'Producer 1', x: 0, y: .2, click: true }, { id: 'p2', label: 'Producer 2', x: 0, y: .8, click: true }], Q = { id: 'q', label: 'Queue', x: .42, y: .5 };
+        const CS = Array.from({ length: 5 }, (_, i) => ({ id: 'c' + i, label: 'Consumer ' + (i + 1), x: 1, y: .5, busy: null, fetching: false, down: false, ep: 0, start: 0, click: true }));
         let rate = 3, n = 2, pt = 1500, acc = 0, q = [], mid = 0, produced = [], consumed = [], redel = 0, hist = [], ht = 0;
         const inflight = new Map();
         api.controls(R('rate', 'Messages in / sec', 1, 10, 1, 3) + R('n', 'Consumers', 1, 5, 1, 2) + R('pt', 'Work per message', .5, 4, .5, 1.5, ' s') + B('spike', 'Traffic spike (+30)'), (k, v) => {
           if (k === 'rate') rate = v;
           if (k === 'n') n = v;
           if (k === 'pt') pt = v * 1000;
-          if (k === 'spike') { for (let i = 0; i < 30; i++) clk.after(i * 40, produce); api.say('A burst of 30 messages arrives. The queue absorbs it; consumers work through it at their own pace instead of falling over.'); }
+          if (k === 'spike') { for (let i = 0; i < 30; i++) clk.after(i * 40, () => produce()); api.say('A burst of 30 messages arrives. The queue absorbs it; consumers work through it at their own pace instead of falling over.'); }
         });
-        function produce() {
-          const p = pick(PR);
+        function produce(p = pick(PR)) {
           produced.push(clk.t);
           net.send(p, Q, { dur: 420, cls: 'pk-r', done: () => q.push({ id: ++mid, t0: clk.t, tries: 0 }) });
         }
@@ -793,14 +902,19 @@ print(ring.get("user:42"))` }
             produced = produced.filter(t => t > clk.t - 10000);
             consumed = consumed.filter(t => t > clk.t - 10000);
           },
+          hands: () => [...PR.map(p => ({ id: p.id, do: 'Send 10 from ' + p.label })), ...CS.slice(0, n).map((c, i) => ({ id: c.id, do: (c.down ? 'Restart consumer ' : 'Crash consumer ') + (i + 1) }))],
           click(id) {
+            const p = PR.find(x => x.id === id);
+            if (p) { for (let i = 0; i < 10; i++) clk.after(i * 50, () => produce(p)); api.say(`${p.label} drops off 10 messages and moves on. It does not wait for the work to be done.`); return; }
             const c = CS.find(x => x.id === id);
-            if (!c || c.down) return;
+            if (!c) return;
+            const ep = ++c.ep;
+            if (c.down) { c.down = false; api.say(`${c.label} is back early and ready for work.`); return; }
             c.down = true;
             const had = c.busy;
             c.busy = null;
             api.say(`Consumer crashed${had ? ` while working on #${had.id}. The message was never acknowledged, so it isn't lost: it will reappear after its visibility timeout` : ''}. The consumer restarts in 3 seconds.`, true);
-            clk.after(3000, () => (c.down = false));
+            clk.after(3000, () => { if (c.ep === ep) c.down = false; });
           },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [];
@@ -900,15 +1014,21 @@ def consume(queue, db):
       legend: [['var(--slate)', 'Allowed'], ['var(--red)', 'Rejected (429)'], ['var(--gold)', 'Token']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const CL = { id: 'c', label: 'Client', x: 0, y: 0 }, LM = { id: 'l', label: 'Limiter', x: .5, y: 0 }, AP = { id: 'a', label: 'API', x: 1, y: 0 };
+        const NEXT = { token: ['fixed', 'a fixed window'], fixed: ['sliding', 'a sliding window'], sliding: ['token', 'a token bucket'] };
+        const CL = { id: 'c', label: 'Client', x: 0, y: 0, click: true }, LM = { id: 'l', label: 'Limiter', x: .5, y: 0, click: true }, AP = { id: 'a', label: 'API', x: 1, y: 0 };
         let algo = 'token', lim = 4, cap = 8, crate = 3, tokens = 8, acc = 0, ok = 0, no = 0, ev = [], wStart = 0, wCount = 0, log = [];
         api.controls(S('algo', 'Algorithm', [['token', 'Token bucket'], ['fixed', 'Fixed window'], ['sliding', 'Sliding window log']], 'token') + R('lim', 'Limit per second', 1, 10, 1, 4) + R('cap', 'Bucket size (burst)', 1, 20, 1, 8) + R('crate', 'Client sends / sec', 0, 20, 1, 3) + B('burst', 'Send a burst of 15', true), (k, v) => {
-          if (k === 'algo') { algo = v; api.say({ token: 'Token bucket: allows bursts up to the bucket size, then exactly the refill rate.', fixed: 'Fixed window: count requests per calendar second. Try bursts just before and just after a boundary: up to 2× the limit gets through.', sliding: 'Sliding window log: counts requests in the last 1000 ms exactly. Precise, but stores a timestamp per request.' }[v]); }
+          if (k === 'algo') setAlgo(v);
           if (k === 'lim') lim = v;
           if (k === 'cap') { cap = v; tokens = Math.min(tokens, cap); }
           if (k === 'crate') crate = v;
           if (k === 'burst') for (let i = 0; i < 15; i++) clk.after(i * 45, send);
         });
+        function setAlgo(v) {
+          algo = v;
+          api.say({ token: 'Token bucket: allows bursts up to the bucket size, then exactly the refill rate.', fixed: 'Fixed window: count requests per calendar second. Try bursts just before and just after a boundary: up to 2× the limit gets through.', sliding: 'Sliding window log: counts requests in the last 1000 ms exactly. Precise, but stores a timestamp per request.' }[v]);
+        }
+        const usedNow = () => (algo === 'fixed' ? (Math.floor(clk.t / 1000) * 1000 === wStart ? wCount : 0) : log.filter(x => x > clk.t - 1000).length);
         function allow() {
           const t = clk.t;
           if (algo === 'token') { if (tokens >= 1) { tokens -= 1; return true; } return false; }
@@ -933,26 +1053,36 @@ def consume(queue, db):
             while (acc >= 1) { acc--; send(); }
             ev = ev.filter(e => e.t > clk.t - 10000);
           },
+          hands: () => [{ id: 'c', do: 'Send 5 requests at once' }, { id: 'l', do: 'Use ' + NEXT[algo][1] }, { id: 'bk', do: algo === 'token' ? 'Empty the bucket' : algo === 'fixed' ? 'Reset the counter' : 'Clear the log' }],
+          click(id) {
+            if (id === 'c') { for (let i = 0; i < 5; i++) clk.after(i * 45, send); api.say('The client sends 5 requests at once. Watch how many get past the limiter.'); }
+            if (id === 'l') { const to = NEXT[algo][0]; api.set('algo', to); setAlgo(to); }
+            if (id !== 'bk') return;
+            if (algo === 'token') { const n = Math.floor(tokens); tokens = 0; api.say(`${n} saved token${n === 1 ? '' : 's'} gone. Requests are turned away until new tokens drip in, ${lim} a second.`, true); return; }
+            const used = usedNow();
+            wCount = 0; log = [];
+            api.say(`The ${algo === 'fixed' ? 'counter' : 'log'} said ${used} of ${lim} used. It starts again from 0, so ${lim} more can get in right away.`);
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD, { t: 0.1 }), items = [edge3(CL, LM), edge3(LM, AP), node3(CL, P3, w), node3(LM, P3, w), node3(AP, P3, w)];
             const lc = P3(LM), bz = lc[2] + 1.75;
             if (algo === 'token') {
               const cols = 5, rows = Math.ceil(cap / cols), r = 0.13, pitch = 0.32, bw = cols * pitch + 0.2, bd = 0.6, bh = rows * pitch + 0.2;
-              items.push({ t: 'block', k: 'bk-f', p: [lc[0], 0, bz], s: [bw + 0.1, 0.06, bd + 0.1], c: 'panel', plain: true, noPop: true });
+              items.push({ t: 'block', k: 'bk-f', pid: 'bk', pick: true, p: [lc[0], 0, bz], s: [bw + 0.1, 0.06, bd + 0.1], c: 'panel', plain: true, noPop: true });
               items.push({ t: 'block', k: 'bk-l' + rows, p: [lc[0] - bw / 2, 0.06, bz], s: [0.04, bh, bd], c: 'glass', o: 0.22, plain: true, noPop: true });
               items.push({ t: 'block', k: 'bk-r' + rows, p: [lc[0] + bw / 2, 0.06, bz], s: [0.04, bh, bd], c: 'glass', o: 0.22, plain: true, noPop: true });
-              items.push({ t: 'block', k: 'bk-b' + rows, p: [lc[0], 0.06, bz - bd / 2], s: [bw, bh, 0.04], c: 'glass', o: 0.22, plain: true, noPop: true });
+              items.push({ t: 'block', k: 'bk-b' + rows, pid: 'bk', pick: true, calm: true, p: [lc[0], 0.06, bz - bd / 2], s: [bw, bh, 0.04], c: 'glass', o: 0.22, plain: true, noPop: true });
               const full = Math.floor(tokens);
               for (let i = 0; i < cap; i++) {
                 const col = i % cols, row = Math.floor(i / cols);
-                items.push({ t: 'ball', k: 'tok' + i, p: [lc[0] - bw / 2 + 0.1 + pitch / 2 + col * pitch, 0.08 + r + row * pitch, bz], r, c: i < full ? 'gold' : 'dim', glow: i < full, scale: i < full ? 1 : 0.5 });
+                items.push({ t: 'ball', k: 'tok' + i, pid: 'bk', pick: true, p: [lc[0] - bw / 2 + 0.1 + pitch / 2 + col * pitch, 0.08 + r + row * pitch, bz], r, c: i < full ? 'gold' : 'dim', glow: i < full, scale: i < full ? 1 : 0.5 });
               }
               items.push({ t: 'text', k: 'tokt', p: [lc[0], 0.02, bz + bd / 2 + 0.35], text: `${tokens.toFixed(1)} of ${cap} tokens, +${lim}/s`, size: 0.26, c: 'ink', flat: true });
             } else {
-              const used = algo === 'fixed' ? (Math.floor(clk.t / 1000) * 1000 === wStart ? wCount : 0) : log.filter(x => x > clk.t - 1000).length;
+              const used = usedNow();
               const bw = Math.min(4, W * 0.4), f = Math.min(1, used / lim), fw = Math.max(0.02, bw * f);
-              items.push({ t: 'block', k: 'mt', p: [lc[0], 0, bz], s: [bw, 0.12, 0.42], c: 'dim', plain: true, noPop: true });
-              items.push({ t: 'block', k: 'mf', nofit: true, p: [lc[0] - bw / 2 + fw / 2, 0, bz], s: [fw, 0.3, 0.44], c: used >= lim ? 'red' : 'slate', glow: used >= lim, plain: true, noPop: true, snap: true });
+              items.push({ t: 'block', k: 'mt', pid: 'bk', pick: true, p: [lc[0], 0, bz], s: [bw, 0.12, 0.42], c: 'dim', plain: true, noPop: true });
+              items.push({ t: 'block', k: 'mf', pid: 'bk', pick: true, calm: true, nofit: true, p: [lc[0] - bw / 2 + fw / 2, 0, bz], s: [fw, 0.3, 0.44], c: used >= lim ? 'red' : 'slate', glow: used >= lim, plain: true, noPop: true, snap: true });
               if (algo === 'fixed') { const k = (clk.t % 1000) / 1000, kw = Math.max(0.02, bw * k); items.push({ t: 'block', k: 'mw', nofit: true, p: [lc[0] - bw / 2 + kw / 2, 0, bz - 0.36], s: [kw, 0.06, 0.1], c: 'gold', glow: true, plain: true, noPop: true, snap: true }); }
               items.push({ t: 'text', k: 'mtt', p: [lc[0], 0.02, bz + 0.6], text: `${used} of ${lim} used ${algo === 'fixed' ? 'this second' : 'in the last 1000 ms'}`, size: 0.26, c: 'ink', flat: true });
             }
@@ -975,17 +1105,17 @@ scene(W, DD) {
             const lc = P(LM), top = lc.y + 44;
             if (algo === 'token') {
               const cols = 5, rws = Math.ceil(cap / cols), r = 8, bw = cols * 2 * (r + 3) + 16, bh = rws * 2 * (r + 3) + 14, bx = lc.x - bw / 2;
-              o += `<path class="bucket" d="M${bx} ${top}V${top + bh}H${bx + bw}V${top}"/>`;
+              o += `<g data-id="bk" style="cursor:pointer"><rect x="${bx}" y="${top}" width="${bw}" height="${bh}" style="fill:transparent"/><path class="bucket" d="M${bx} ${top}V${top + bh}H${bx + bw}V${top}"/>`;
               const full = Math.floor(tokens);
               for (let i = 0; i < cap; i++) {
                 const col = i % cols, row = Math.floor(i / cols), x = bx + 8 + r + 3 + col * 2 * (r + 3), y = top + bh - 7 - r - 3 - row * 2 * (r + 3);
                 o += `<circle class="${i < full ? 'tok' : 'slot'}" cx="${x}" cy="${y}" r="${r}"/>`;
               }
-              o += T(lc.x, top + bh + 20, `${tokens.toFixed(1)} of ${cap} tokens, +${lim}/s`, 'pl halo');
+              o += '</g>' + T(lc.x, top + bh + 20, `${tokens.toFixed(1)} of ${cap} tokens, +${lim}/s`, 'pl halo');
             } else {
-              const used = algo === 'fixed' ? (Math.floor(clk.t / 1000) * 1000 === wStart ? wCount : 0) : log.filter(x => x > clk.t - 1000).length;
+              const used = usedNow();
               const bw = Math.min(220, W * .5), bx = lc.x - bw / 2;
-              o += `<rect class="prog-tr" x="${bx}" y="${top + 10}" width="${bw}" height="16" rx="4"/><rect class="${used >= lim ? 'prog-fill' : 'f-done'}" x="${bx}" y="${top + 10}" width="${(bw * Math.min(1, used / lim)).toFixed(1)}" height="16" rx="4"/>`;
+              o += `<g data-id="bk" style="cursor:pointer"><rect class="prog-tr" x="${bx}" y="${top + 10}" width="${bw}" height="16" rx="4"/><rect class="${used >= lim ? 'prog-fill' : 'f-done'}" x="${bx}" y="${top + 10}" width="${(bw * Math.min(1, used / lim)).toFixed(1)}" height="16" rx="4"/></g>`;
               o += T(lc.x, top + 46, `${used} of ${lim} used ${algo === 'fixed' ? 'this second' : 'in the last 1000 ms'}`, 'pl halo');
               if (algo === 'fixed') { const k = (clk.t % 1000) / 1000; o += `<rect class="f-act" x="${bx}" y="${top + 2}" width="${(bw * k).toFixed(1)}" height="4" rx="2"/>`; }
             }
@@ -1051,60 +1181,107 @@ def check(api_key):
       legend: [['var(--red)', 'Request / failure'], ['var(--gold)', 'Replication'], ['var(--slate)', 'Success']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const C1 = { id: 'c1', label: 'Client 1', x: 0, y: 0 }, A = { id: 'a', label: 'Node A', x: .22, y: 1 }, Bn = { id: 'b', label: 'Node B', x: .78, y: 1 }, C2 = { id: 'c2', label: 'Client 2', x: 1, y: 0 };
+        const C1 = { id: 'c1', label: 'Client 1', x: 0, y: 0, click: true }, A = { id: 'a', label: 'Node A', x: .22, y: 1 }, Bn = { id: 'b', label: 'Node B', x: .78, y: 1 }, C2 = { id: 'c2', label: 'Client 2', x: 1, y: 0, click: true };
         const st = { a: 0, b: 0 };
-        let part = false, mode = 'CP', pending = false, cnt = 0, errs = 0, stale = 0, reads = 0;
+        let part = false, mode = 'CP', pending = false, cnt = 0, errs = 0, stale = 0, reads = 0, open = 0, got = 0;
+        let away = false, held = null; // Node B pulled out of reach, and where it is while the reader holds it (as a share of the floor)
         api.controls(B('w', 'Client 1 writes', true) + B('r', 'Client 2 reads') + C('part', 'Cut the network between A and B', false) + S('mode', 'During a partition, choose', [['CP', 'Consistency (CP)'], ['AP', 'Availability (AP)']], 'CP'), (k, v) => {
           if (k === 'w') write();
           if (k === 'r') read();
           if (k === 'mode') { mode = v; api.say(v === 'CP' ? 'CP: if a node cannot confirm it has the latest data, it refuses to answer.' : 'AP: every node always answers, even if its data might be old.'); }
-          if (k === 'part') {
-            part = v;
-            if (v) api.say('Partition: A and B are both running but cannot reach each other. Now try a write and a read.', true);
-            else if (pending) { pending = false; net.send(A, Bn, { dur: 800, cls: 'pk-g', label: 'sync x=' + st.a, done: () => { st.b = Math.max(st.b, st.a); api.say(`Network healed. A sent B everything it missed, and both now hold x = ${st.a}. That catch-up is eventual consistency.`); } }); }
+          if (k === 'part') setPart(v);
+        });
+        const FALL = .46; // a packet that meets the partition gets this far
+        // Copies travel from A to B. `lost` runs if the network is cut before the packet has crossed.
+        function copy(v, label, dur, done, lost) {
+          const p = net.send(A, Bn, { dur: part ? 900 : dur, drop: part ? FALL : 0, cls: 'pk-g', label, done: part ? lost : done });
+          p.made = done; p.lost = lost;
+        }
+        function setPart(v) {
+          if (part === v) return;
+          part = v;
+          if (v) {
+            net.ps.forEach(p => { if (p.lost && !p.drop && p.t < p.dur * FALL) { p.drop = FALL; p.done = p.lost; } });
+            api.say('Partition: A and B are both running but cannot reach each other. Now try a write and a read.', true);
+          } else {
+            away = false;
+            net.ps.forEach(p => { if (p.lost && p.drop) { p.drop = 0; p.done = p.made; } }); // still short of the break: it gets through after all
+            if (pending) { pending = false; copy(st.a, 'sync x=' + st.a, 800, () => { st.b = Math.max(st.b, st.a); api.say(`Network healed. A sent B everything it missed, and both now hold x = ${st.a}. That catch-up is eventual consistency.`); }, () => { pending = true; }); }
             else api.say('Network healed.');
           }
-        });
+        }
         function write() {
           const v = ++cnt;
+          open++;
+          const refuse = () => { errs++; if (!--open) cnt = Math.max(st.a, st.b); net.send(A, C1, { dur: 500, cls: 'pk-x', label: 'error' }); api.say(`CP: A can't reach B to copy x = ${v}, so it rejects the write. Client 1 gets an error: the data stays consistent, but the system is not available for this request.`, true); };
           net.send(C1, A, { dur: 500, cls: 'pk-r', label: 'x=' + v, done: () => {
             if (mode === 'CP') {
-              if (part) net.send(A, Bn, { dur: 900, drop: .46, cls: 'pk-g', label: 'x=' + v, done: () => { errs++; cnt = st.a; net.send(A, C1, { dur: 500, cls: 'pk-x', label: 'error' }); api.say(`CP: A can't reach B to copy x = ${v}, so it rejects the write. Client 1 gets an error: the data stays consistent, but the system is not available for this request.`, true); } });
-              else net.send(A, Bn, { dur: 700, cls: 'pk-g', label: 'x=' + v, done: () => { st.b = v; net.send(Bn, A, { dur: 450, cls: 'pk', label: 'ack', done: () => { st.a = v; net.send(A, C1, { dur: 500, cls: 'pk', label: 'ok' }); api.say(`Both nodes stored x = ${v} before Client 1 heard "ok".`); } }); } });
+              copy(v, 'x=' + v, 700, () => { st.b = Math.max(st.b, v); net.send(Bn, A, { dur: 450, cls: 'pk', label: 'ack', done: () => { open--; st.a = Math.max(st.a, v); net.send(A, C1, { dur: 500, cls: 'pk', label: 'ok' }); api.say(`Both nodes stored x = ${v} before Client 1 heard "ok".`); } }); }, refuse);
             } else {
-              st.a = v;
+              open--;
+              st.a = Math.max(st.a, v);
               net.send(A, C1, { dur: 500, cls: 'pk', label: 'ok' });
-              if (part) { pending = true; net.send(A, Bn, { dur: 900, drop: .46, cls: 'pk-g', label: 'x=' + v }); api.say(`AP: A accepts x = ${v} immediately. B can't hear about it until the network heals.`); }
-              else { net.send(A, Bn, { dur: 700, cls: 'pk-g', label: 'x=' + v, done: () => (st.b = Math.max(st.b, v)) }); api.say(`AP: A says "ok" at once and copies x = ${v} to B in the background.`); }
+              copy(v, 'x=' + v, 700, () => { st.b = Math.max(st.b, v); }, () => { pending = true; });
+              if (part) { pending = true; api.say(`AP: A accepts x = ${v} immediately. B can't hear about it until the network heals.`); }
+              else api.say(`AP: A says "ok" at once and copies x = ${v} to B in the background.`);
             }
           } });
         }
+        const hear = t => () => { C2.sub = `read ${++got}: ${t}`; };
         function read() {
           net.send(C2, Bn, { dur: 500, cls: 'pk-r', label: 'read x', done: () => {
             reads++;
-            if (mode === 'CP' && part) { errs++; net.send(Bn, C2, { dur: 500, cls: 'pk-x', label: 'unavailable' }); api.say('CP: B is cut off and may have missed writes, so it refuses to answer rather than risk returning old data.', true); return; }
+            if (mode === 'CP' && part) { errs++; net.send(Bn, C2, { dur: 500, cls: 'pk-x', label: 'unavailable', done: hear('refused') }); api.say('CP: B is cut off and may have missed writes, so it refuses to answer rather than risk returning old data.', true); return; }
             const s = st.b < st.a;
             if (s) stale++;
-            net.send(Bn, C2, { dur: 500, cls: s ? 'pk-x' : 'pk', label: 'x=' + st.b + (s ? ' (old)' : '') });
-            api.say(s ? `AP: B answers x = ${st.b}, but A already holds x = ${st.a}. Available, but not consistent.` : `B answers x = ${st.b}, the latest value.`, s);
+            net.send(Bn, C2, { dur: 500, cls: s ? 'pk-x' : 'pk', label: 'x=' + st.b + (s ? ' (old)' : ''), done: hear((s ? 'old ' : '') + 'x = ' + st.b) });
+            api.say(s ? `B answers x = ${st.b}, but A already holds x = ${st.a}. Available, but not consistent.` : `B answers x = ${st.b}, the latest value.`, s);
           } });
         }
+        // Node B stands at home, or at the edge of the floor once it has been pulled away, or wherever the reader holds it.
+        const floor = (W, DD) => {
+          const P = map3(W, DD, { t: 0.4, b: 0.9 });
+          return n => {
+            const p = P(n);
+            if (n.id !== 'b') return p;
+            if (held) return [held[0] * W, 0, held[1] * DD];
+            return away ? [W / 2 - nw3(W) / 2 - 0.3, 0, p[2]] : p;
+          };
+        };
         clk.after(300, write);
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); },
+          hint: 'Pull Node B away from Node A to cut the cable.',
+          hands: () => [{ id: 'c1', do: 'Write a new value' }, { id: 'c2', do: 'Read from Node B' }, { id: 'net', do: part ? 'Reconnect the cable' : 'Cut the cable' }],
+          click(id) {
+            if (id === 'c1') { api.say('Client 1 sends a new value to Node A.'); write(); }
+            if (id === 'c2') { api.say('Client 2 asks Node B for the value.'); read(); }
+            if (id === 'net') { setPart(!part); api.set('part', part); }
+          },
+          drag(id, phase, x, z, W, D) {
+            if (id !== 'b' || !isFinite(x) || !isFinite(z)) { held = null; return; }
+            const P = map3(W, D, { t: 0.4, b: 0.9 }), a = P(A), reach = P(Bn)[0] - a[0], far = Math.hypot(x - a[0], z - a[2]) / reach;
+            // The cable breaks at 1.2 times its length. A cable cut in another way stays cut until B has been out there and back.
+            if (far > 1.2 && !away) { away = true; setPart(true); api.set('part', true); }
+            else if (far < 1.12 && away) { setPart(false); api.set('part', false); }
+            held = phase === 'end' || phase === 'cancel' ? null : [x / W, z / D];
+          },
 scene(W, DD) {
-            const w = nw3(W), P3 = map3(W, DD, { t: 0.4, b: 0.9 }), pa = P3(A), pb = P3(Bn);
+            const w = nw3(W), P3 = floor(W, DD), pa = P3(A), pb = P3(Bn);
             const items = [edge3(C1, A), edge3(C2, Bn), edge3(A, Bn, part ? 'cut' : '')];
-            if (part) items.push({ t: 'block', k: 'wall', nofit: true, p: [(pa[0] + pb[0]) / 2, 0, pa[2]], s: [0.12, 1.5, 2.4], c: 'red', o: 0.4, glow: true, plain: true, top: 'partition', topc: 'red', ts: 0.3 });
-            items.push(node3(C1, P3, w), node3(C2, P3, w), node3({ ...A, sub: 'x = ' + st.a, cls: 'prim' }, P3, w), node3({ ...Bn, sub: 'x = ' + st.b, cls: st.b < st.a ? 'hot' : 'prim' }, P3, w));
+            items.push(!part ? { t: 'block', k: 'plug', pid: 'net', pick: true, p: [(pa[0] + pb[0]) / 2, 0, (pa[2] + pb[2]) / 2], s: [0.7, 0.24, 0.42], c: 'slate', onTop: true, label: 'cable', fs: 0.2 }
+              : { t: 'block', k: 'wall', pid: 'net', pick: true, nofit: true, p: [(pa[0] + pb[0]) / 2, 0, (pa[2] + pb[2]) / 2], s: [0.12, 1.5, 2.4], c: 'red', o: 0.4, glow: true, plain: true, top: 'partition', topc: 'red', ts: 0.3 });
+            items.push(node3(C1, P3, w), node3(C2, P3, w), node3({ ...A, sub: 'x = ' + st.a, cls: 'prim' }, P3, w), { ...node3({ ...Bn, sub: 'x = ' + st.b, cls: st.b < st.a ? 'hot' : 'prim' }, P3, w), grab: true });
             return { items };
           },
-          packets: (W, DD) => net.pk3(map3(W, DD, { t: 0.4, b: 0.9 })),
+          packets: (W, DD) => net.pk3(floor(W, DD)),
           draw(W, H) {
             const w = nodeW(W), P = mapper(W, H, w, 40, 50);
             const pa = P(A), pb = P(Bn), mx = (pa.x + pb.x) / 2, my = pa.y;
             let o = line(P(C1), pa) + line(P(C2), pb) + line(pa, pb, part ? 'cut' : '');
+            o += `<g data-id="net" style="cursor:pointer"><circle cx="${mx}" cy="${my}" r="22" style="fill:transparent"/>` + (part ? '' : `<rect x="${mx - 16}" y="${my - 9}" width="32" height="18" rx="5" style="fill:var(--slate)"/>`);
             if (part) o += `<path class="ln-hot" d="M${mx - 12} ${my - 12}L${mx + 12} ${my + 12}M${mx + 12} ${my - 12}L${mx - 12} ${my + 12}"/>` + T(mx, my - 22, 'partition', 'pl halo', 'middle', 'fill:var(--red)');
+            o += '</g>';
             o += box(C1, P(C1), w) + box(C2, P(C2), w) + box({ ...A, sub: 'x = ' + st.a, cls: 'prim' }, pa, w) + box({ ...Bn, sub: 'x = ' + st.b, cls: st.b < st.a ? 'hot' : 'prim' }, pb, w);
             return o + net.draw(P);
           },
@@ -1138,14 +1315,21 @@ scene(W, DD) {
       legend: [['var(--red)', 'Request'], ['var(--slate)', 'Success'], ['var(--gold)', 'Breaker half-open']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const CL = { id: 'cl', label: 'Users', x: 0, y: .5 }, GW = { id: 'gw', label: 'Gateway', x: .27, y: .5 }, AU = { id: 'au', label: 'Auth', x: .62, y: 0 }, CT = { id: 'ct', label: 'Catalog', x: .62, y: .42 }, OR = { id: 'or', label: 'Orders', x: .62, y: 1 }, PY = { id: 'py', label: 'Payments', x: 1, y: 1 };
+        const CL = { id: 'cl', label: 'Users', x: 0, y: .5, click: true }, GW = { id: 'gw', label: 'Gateway', x: .27, y: .5 }, AU = { id: 'au', label: 'Auth', x: .62, y: 0 }, CT = { id: 'ct', label: 'Catalog', x: .62, y: .42 }, OR = { id: 'or', label: 'Orders', x: .62, y: 1 }, PY = { id: 'py', label: 'Payments', x: 1, y: 1, click: true };
         const GWCAP = 10, OCAP = 4, TIMEOUT = 3500, OPEN = 5000;
         let rate = 3, payFail = false, brOn = true, acc = 0, gw = 0, ob = 0, wait = [], br = { st: 'closed', fails: 0, until: 0, trial: false }, timeouts = 0, fast = 0, res = { browse: [], checkout: [] };
         api.controls(C('fail', 'Payments is hanging', false) + C('br', 'Circuit breaker on', true) + R('rate', 'Requests / sec', 1, 8, 1, 3), (k, v) => {
-          if (k === 'fail') { payFail = v; api.say(v ? 'Payments now accepts connections but never answers. Every call waits for the full timeout.' : 'Payments is healthy again.', v); }
-          if (k === 'br') { brOn = v; br = { st: 'closed', fails: 0, until: 0, trial: false }; }
+          if (k === 'fail') setFail(v);
+          if (k === 'br') setBr(v);
           if (k === 'rate') rate = v;
         });
+        function setFail(v) { payFail = v; api.say(v ? 'Payments now accepts connections but never answers. Every call waits for the full timeout.' : 'Payments is healthy again.', v); }
+        function setBr(v) {
+          brOn = v; br = { st: 'closed', fails: 0, until: 0, trial: false };
+          api.say(v ? 'The breaker is in place. After three failures in a row it opens and stops the calls to Payments.' : 'No breaker now: Orders keeps calling Payments, whatever happens there.');
+        }
+        const BRT = { off: 'no breaker', closed: 'breaker closed', open: 'breaker open', half: 'half-open' };
+        const brShow = () => (!brOn ? 'off' : br.st === 'open' && clk.t >= br.until ? 'half' : br.st);
         const rec = (kind, ok) => { const a = res[kind]; a.push(ok ? 1 : 0); if (a.length > 30) a.shift(); };
         function spawn() {
           const kind = Math.random() < .55 ? 'browse' : 'checkout';
@@ -1182,15 +1366,19 @@ scene(W, DD) {
         }
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); acc += dt * rate / 1000; while (acc >= 1) { acc--; spawn(); } },
+          hands: () => [{ id: 'cl', do: 'Send a rush of 10' }, { id: 'brk', do: brOn ? 'Remove the breaker' : 'Fit a breaker' }, { id: 'py', do: payFail ? 'Fix Payments' : 'Hang Payments' }],
+          click(id) {
+            if (id === 'cl') { for (let i = 0; i < 10; i++) clk.after(i * 50, spawn); api.say(`Ten more requests arrive almost at once. The gateway can hold ${GWCAP} at a time and turns the rest away.`); }
+            if (id === 'py') { setFail(!payFail); api.set('fail', payFail); }
+            if (id === 'brk') { setBr(!brOn); api.set('br', brOn); }
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD, { t: 0.1 });
             const items = [edge3(CL, GW), edge3(GW, AU), edge3(GW, CT), edge3(GW, OR), edge3(OR, PY, payFail ? 'dash' : '')];
             items.push(node3(CL, P3, w), node3({ ...GW, sub: `${gw} of ${GWCAP} busy`, cls: gw >= GWCAP ? 'hot' : '' }, P3, w), node3(AU, P3, w), node3(CT, P3, w));
             items.push(node3({ ...OR, sub: `${ob}/${OCAP} busy · ${wait.length} wait`, cls: ob >= OCAP ? 'hot' : '' }, P3, w), node3({ ...PY, sub: payFail ? 'hanging' : 'healthy', cls: payFail ? 'down' : '' }, P3, w));
-            if (brOn) {
-              const a = P3(OR), b = P3(PY), show = br.st === 'open' && clk.t >= br.until ? 'half' : br.st;
-              items.push({ t: 'block', k: 'brk', p: [(a[0] + b[0]) / 2, 0, a[2] - 1.05], s: [Math.min(2.1, w), 0.2, 0.6], onTop: true, c: { closed: 'slate', open: 'red', half: 'gold' }[show], label: { closed: 'breaker closed', open: 'breaker open', half: 'half-open' }[show], glow: true, fs: 0.24 });
-            }
+            const a = P3(OR), b = P3(PY), show = brShow();
+            items.push({ t: 'block', k: 'brk', pid: 'brk', pick: true, p: [(a[0] + b[0]) / 2, 0, a[2] - 1.05], s: [Math.min(2.1, w), 0.2, 0.6], onTop: true, c: { off: 'dim', closed: 'slate', open: 'red', half: 'gold' }[show], label: BRT[show], glow: show !== 'off', fs: 0.24 });
             return { items };
           },
           packets: (W, DD) => net.pk3(map3(W, DD, { t: 0.1 })),
@@ -1199,12 +1387,9 @@ scene(W, DD) {
             let o = line(P(CL), P(GW)) + line(P(GW), P(AU)) + line(P(GW), P(CT)) + line(P(GW), P(OR)) + line(P(OR), P(PY), payFail ? 'dash' : '');
             o += box(CL, P(CL), w) + box({ ...GW, sub: `${gw} of ${GWCAP} busy`, cls: gw >= GWCAP ? 'hot' : '' }, P(GW), w) + box(AU, P(AU), w) + box(CT, P(CT), w);
             o += box({ ...OR, sub: `${ob}/${OCAP} busy · ${wait.length} wait`, cls: ob >= OCAP ? 'hot' : '' }, P(OR), w) + box({ ...PY, sub: payFail ? 'hanging' : 'healthy', cls: payFail ? 'down' : '' }, P(PY), w);
-            if (brOn) {
-              const a = P(OR), b = P(PY), mx = (a.x + b.x) / 2, my = a.y - 30;
-              const show = br.st === 'open' && clk.t >= br.until ? 'half' : br.st;
-              const col = { closed: 'var(--slate)', open: 'var(--red)', half: 'var(--gold)' }[show], txt = { closed: 'breaker closed', open: 'breaker open', half: 'half-open' }[show];
-              o += `<rect x="${mx - 58}" y="${my - 13}" width="116" height="26" rx="13" style="fill:${col}"/>` + T(mx, my + 5, txt, 'on', 'middle', 'font-weight:600');
-            }
+            const a = P(OR), b = P(PY), mx = (a.x + b.x) / 2, my = a.y - 30, show = brShow();
+            const look = { off: 'fill:var(--bg);stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 4', closed: 'fill:var(--slate)', open: 'fill:var(--red)', half: 'fill:var(--gold)' }[show];
+            o += `<g data-id="brk" style="cursor:pointer"><rect x="${mx - 58}" y="${my - 13}" width="116" height="26" rx="13" style="${look}"/>` + T(mx, my + 5, BRT[show], show === 'off' ? 'mut' : 'on', 'middle', 'font-weight:600') + '</g>';
             return o + net.draw(P);
           },
           stats() {
@@ -1271,14 +1456,16 @@ payments = CircuitBreaker()
       legend: [['var(--red)', 'Request / miss'], ['var(--slate)', 'Response'], ['var(--gold)', 'Cache fill']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const CLn = { id: 'cl', label: 'Client', x: 0, y: .5 }, AP = { id: 'api', label: 'API servers', x: .38, y: .5 }, ID = { id: 'id', label: 'ID counter', x: 1, y: 0 }, CA = { id: 'ca', label: 'Cache', x: 1, y: .5 }, DB = { id: 'db', label: 'Database', x: 1, y: 1 };
+        const CLn = { id: 'cl', label: 'Client', x: 0, y: .5, click: true }, AP = { id: 'api', label: 'API servers', x: .38, y: .5, click: true }, ID = { id: 'id', label: 'ID counter', x: 1, y: 0 }, CA = { id: 'ca', label: 'Cache', x: 1, y: .5, click: true }, DB = { id: 'db', label: 'Database', x: 1, y: 1 };
         let counter = 1000000, links = [], cache = new Map(), hits = 0, miss = 0, steps = [], auto = false, ta = 0;
         const seed = ['https://example.com/blog/2026/how-we-scaled-our-feed', 'https://example.org/docs/getting-started?ref=homepage', 'https://example.net/shop/item/48213?color=blue'];
         seed.forEach(u => { const id = ++counter, r = b62(id); links.push({ code: r.code, url: u, id }); steps = r.st; });
+        let sel = links[0].code; // the link picked in the list
         const opts = () => links.map(l => [l.code, 'sho.rt/' + l.code]);
         api.controls(TXT('url', 'Long URL', 'https://example.com/a/very/long/path?utm_source=newsletter', 20) + B('short', 'Shorten', true) + S('pick', 'Short link', opts(), links[0].code) + B('open', 'Open link') + C('auto', 'Automatic clicks', false), (k, v) => {
           if (k === 'short' || (k === 'url' && v === 'enter')) shorten(String(api.get('url')).trim());
-          if (k === 'open') open(api.get('pick'));
+          if (k === 'pick') sel = v;
+          if (k === 'open') open(sel);
           if (k === 'auto') auto = v;
         });
         const cacheSet = c => { cache.delete(c); cache.set(c, 1); if (cache.size > 3) cache.delete(cache.keys().next().value); };
@@ -1292,7 +1479,8 @@ payments = CircuitBreaker()
               api.say(`ID ${id.toLocaleString('en-US')} in base 62 is "${r.code}". Store code → URL in the database.`);
               net.send(AP, DB, { dur: 450, cls: 'pk-r', label: 'INSERT', done: () => net.send(DB, AP, { dur: 420, cls: 'pk', label: 'ok', done: () => {
                 links.unshift({ code: r.code, url, id });
-                api.setOptions('pick', opts(), r.code);
+                sel = r.code;
+                api.setOptions('pick', opts(), sel);
                 net.send(AP, CLn, { dur: 450, cls: 'pk', label: 'sho.rt/' + r.code });
                 api.say(`Created sho.rt/${r.code}. Now open it.`);
               } }) });
@@ -1304,6 +1492,7 @@ payments = CircuitBreaker()
           if (!l) return;
           net.send(CLn, AP, { dur: 450, cls: 'pk-r', label: 'GET /' + code, done: () => net.send(AP, CA, { dur: 380, cls: 'pk-r', label: code, done: () => {
             const redirect = () => { net.send(AP, CLn, { dur: 450, cls: 'pk', label: '301' }); if (!auto) api.say(`301 redirect to ${l.url}`); };
+            CLn.sub = `visit ${hits + miss + 1}: cache ${cache.has(code) ? 'hit' : 'miss'}`;
             if (cache.has(code)) { hits++; cacheSet(code); net.send(CA, AP, { dur: 380, cls: 'pk', label: 'hit', done: redirect }); }
             else { miss++; net.send(CA, AP, { dur: 380, cls: 'pk-x', label: 'miss', done: () => net.send(AP, DB, { dur: 420, cls: 'pk-r', label: 'SELECT', done: () => net.send(DB, AP, { dur: 420, cls: 'pk', label: 'url', done: () => { net.send(AP, CA, { dur: 380, cls: 'pk-g', label: 'set' }); cacheSet(code); redirect(); } }) }) }); }
           } }) });
@@ -1311,6 +1500,16 @@ payments = CircuitBreaker()
         const zp = () => Math.min(links.length - 1, Math.floor(-Math.log(Math.random()) * 1.2));
         return {
           tick(dt) { clk.tick(dt); net.tick(dt); if (auto) { ta += dt; if (ta > 900) { ta = 0; open(links[zp()].code); } } },
+          hands: () => [{ id: 'cl', do: 'Open sho.rt/' + sel }, { id: 'api', do: 'Shorten the long URL' }, ...(cache.size ? [{ id: 'ca', do: 'Empty the cache' }] : [])],
+          click(id) {
+            if (id === 'cl') { api.say(`GET /${sel}. The API looks in the cache first.`); open(sel); }
+            if (id === 'api') shorten(String(api.get('url') || '').trim());
+            if (id === 'ca') {
+              const n = cache.size;
+              cache.clear();
+              api.say(n ? `${n} link${n === 1 ? '' : 's'} gone from the cache. The next visit to each one has to ask the database.` : 'The cache is empty already.');
+            }
+          },
 scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [edge3(CLn, AP), edge3(AP, ID), edge3(AP, CA), edge3(AP, DB)];
             items.push(node3(CLn, P3, w), node3({ ...AP, sub: 'stateless' }, P3, w), node3({ ...ID, sub: 'at ' + counter }, P3, w), node3({ ...CA, sub: `${cache.size} of 3 links`, aside: true }, P3, w), node3({ ...DB, sub: `${links.length} rows`, aside: true }, P3, w));

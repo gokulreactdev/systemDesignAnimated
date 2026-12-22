@@ -39,6 +39,37 @@
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
 .stagewrap .fig>svg{inset:54px 0 0;height:calc(100% - 54px)}
 
+/* hands on the stage: a name tag beside the pointer, the line under the stage and its buttons */
+.canvas-in{position:absolute;inset:0}
+.stage-tip{position:absolute;left:0;top:0;z-index:2;max-width:240px;padding:5px 10px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-size:14px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s}
+.stage-tip.on{opacity:1}
+body.holding,body.holding *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.handsbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.handsbar:empty{display:none}
+.hands-hint{display:flex;align-items:flex-start;gap:8px;margin:0;flex:1 1 300px;font-size:15px;line-height:1.4;color:var(--ink)}
+.hands-hint .ic{flex:none;width:20px;height:20px;color:var(--accent-ink)}
+.hands-acts,.hands-more{display:flex;flex-wrap:wrap;gap:8px}
+.btn.sm{min-height:40px;padding:0 13px;font-size:14px}
+.ask{display:grid;gap:10px;min-height:3em;padding:2px 4px}
+.ask-q{margin:0;font:600 clamp(17px,1.5vw,20px)/1.4 var(--head);color:var(--ink)}
+.ask-tap{font-weight:400;color:var(--muted)}
+.ask-opts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ask-opt{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:16px;font-weight:600;text-align:left;cursor:pointer}
+.ask-opt:hover{border-color:var(--accent-ink)}
+.ask-opt.ok{border-color:#1f7ad1;background:#1f7ad1;color:#fff}
+.ask-opt.bad{border-color:var(--red);color:var(--red)}
+.ask-opt.off{opacity:.5}
+.ask-opt[aria-disabled=true]{cursor:default}
+.ask-v{margin:0;min-height:1.4em;font-size:15px;font-weight:600;color:var(--ink)}
+.stepcard .ask{padding:0}
+.stepcard .ask-q,.stepcard .ask-v{color:inherit}
+.stepcard .ask-opts{flex-direction:column;align-items:stretch}
+.stepcard .ask-opt{border-color:transparent;background:var(--green2);color:inherit}
+.stepcard .ask-opt:hover{border-color:var(--accent)}
+.stepcard .ask-v:empty{display:none}
+.bet{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--green2);font-size:15px;line-height:1.4}
+.bet.ok{box-shadow:inset 0 0 0 2px var(--accent)}
+
 /* guided tour timeline */
 .tour{display:flex;gap:8px;list-style:none;margin:0;padding:0}
 .tour li{flex:1 1 0}
@@ -303,7 +334,7 @@ td.mono{white-space:nowrap;font-size:13.5px}
 @media (max-width:1020px){
 .viz{display:flex;flex-direction:column;align-items:stretch;gap:14px}
 .stagecol,.side-panel{display:contents}
-.stagewrap{order:1}.tour{order:2}.stepcard{order:3;min-height:0}.cap{order:4}.cap.big{order:2}.ctrls{order:5}.live-panel{order:6}.extra{order:7}.legend{order:3}
+.stagewrap{order:1}.ask,.handsbar{order:2}.sim .handsbar{order:4}.tour{order:2}.stepcard{order:3;min-height:0}.cap{order:4}.cap.big{order:2}.ctrls{order:5}.live-panel{order:6}.extra{order:7}.legend{order:6}
 .sim .legend{order:8}
 .viz .canvas-wrap{height:clamp(340px,60vh,560px)}
 .calc,.lat{order:2}

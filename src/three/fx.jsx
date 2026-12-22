@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { FX, MOTION, PALETTES } from './palette.js';
+import { HoldCtx } from './hold.jsx';
 
 /*
   Visual polish for the 3D stage: floor halos under the items being worked on, packet
@@ -92,7 +93,8 @@ const PLANE = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const HOVER = {};
 export const hoverColor = pal => HOVER[pal.hover] || (HOVER[pal.hover] = new THREE.Color(pal.hover));
 
-export function Halo({ pal, w, d, round, on, src, group, hov }) {
+export function Halo({ pal, w, d, round, on, src, group, hov, beckon, ask }) {
+  const holding = useContext(HoldCtx);
   const theme = themeOf(pal), fx = FX[theme];
   const pad = Math.min(0.42, Math.max(0.22, Math.max(w, d) * 0.5));
   const mesh = useRef(), a = useRef(0);
@@ -110,13 +112,16 @@ export function Halo({ pal, w, d, round, on, src, group, hov }) {
   useFrame(({ clock }, dt) => {
     const m = mesh.current, g = group.current;
     if (!m || !g) return;
-    const hovered = !on && hov && hov.current, want = on || hovered;
+    // Things that can be tapped or held glow softly in turn until the reader touches one; answers to a question keep glowing.
+    const calling = !on && (ask || (beckon && holding && holding.hold.fresh)), t = clock.elapsedTime;
+    const hovered = !on && hov && hov.current, want = on || hovered || calling;
     a.current += ((want ? 1 : 0) - a.current) * damp(dt, hovered ? 14 : 7);
     if (!want && a.current < 0.01) { m.visible = false; return; }
     m.visible = true;
-    const pulse = MOTION.reduced || !on ? 1 : 0.8 + 0.2 * Math.sin(clock.elapsedTime * 3.1);
+    const wave = Math.max(0, Math.sin(t * 2.2 - g.position.x * 0.35)), still = MOTION.reduced;
+    const pulse = hovered ? 1 : on ? (still ? 1 : 0.8 + 0.2 * Math.sin(t * 3.1)) : still ? (ask ? 0.9 : 0.45) : ask ? 0.55 + 0.45 * wave : 0.7 * wave * wave;
     u.uAlpha.value = a.current * fx.halo * pulse;
-    if (hovered) u.uColor.value.copy(hoverColor(pal));
+    if (hovered || calling) u.uColor.value.copy(hoverColor(pal));
     else if (on && src.current) u.uColor.value.copy(src.current.color);
     const s = Math.max(0.05, g.scale.y);
     m.position.y = (0.004 - g.position.y) / s;

@@ -4,7 +4,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
 (() => {
   'use strict';
   const { add, ctl } = App;
-  const { R, S, B, C } = ctl;
+  const { R, S, B, C, T: Txt } = ctl;
 
   const ms = v => Math.round(v) + ' ms';
   const keep = (a, v, n = 40) => { a.push(v); if (a.length > n) a.shift(); };
@@ -35,8 +35,8 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           { id: 'hb', label: 'Nav badge', x: 0, y: .5, click: true },
           { id: 'sb', label: 'Sidebar', x: 0, y: 1, click: true }
         ];
-        const CA = { id: 'ca', label: 'Query cache', x: .47, y: .5 }, AP = { id: 'api', label: 'API server', x: 1, y: .5 };
-        let useCache = true, staleMs = 5000, errPct = 25, server = 120;
+        const CA = { id: 'ca', label: 'Query cache', x: .47, y: .5, click: true }, AP = { id: 'api', label: 'API server', x: 1, y: .5, click: true };
+        let useCache = true, staleMs = 5000, errPct = 25, server = 120, think = 200; // think: how long the server works on each request
         let entry = null, inflight = null, epoch = 0;
         let nreq = 0, hits = 0, dedup = 0, rollbacks = 0, lat = [], likeLat = null, reqT = [], hist = [], ht = 0, navAcc = 0, othAcc = 0;
         const resetComps = () => CP.forEach(c => Object.assign(c, { val: null, loading: false, saving: false, t0: 0, bad: 0 }));
@@ -52,8 +52,9 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           if (k === 'err') errPct = v;
           if (k === 'like') like();
           if (k === 'open') { openPage(); api.say(useCache ? 'All three components mount in the same moment. The cache sends at most one request and the others wait for it.' : 'All three components mount at once and each sends its own request for the same data.'); }
-          if (k === 'clear') { entry = null; inflight = null; epoch++; api.say('Cache cleared. The next mount is a cold start and has to wait for the network.'); }
+          if (k === 'clear') clearCache();
         });
+        function clearCache() { entry = null; inflight = null; epoch++; api.say('Cache cleared. The next mount is a cold start and has to wait for the network.'); }
         const fresh = () => !!entry && clk.t - entry.at < staleMs;
         const count = () => { nreq++; reqT.push(clk.t); };
         function show(c, v) { c.val = v; if (c.loading) { c.loading = false; keep(lat, clk.t - c.t0); } }
@@ -69,7 +70,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
         }
         function direct(c) {
           count();
-          net.send(c, AP, { dur: 620, cls: 'pk-r', label: 'GET', done: () => clk.after(200, () => {
+          net.send(c, AP, { dur: 620, cls: 'pk-r', label: 'GET', done: () => clk.after(think, () => {
             const v = server;
             net.send(AP, c, { dur: 620, cls: 'pk', label: '200', done: () => { if (!useCache) show(c, v); } });
           }) });
@@ -79,7 +80,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           if (inflight) { if (fromMount) dedup++; return; }
           const my = { epoch };
           inflight = my; count();
-          net.send(CA, AP, { dur: 520, cls: 'pk-r', label: 'GET /post', done: () => clk.after(200, () => {
+          net.send(CA, AP, { dur: 520, cls: 'pk-r', label: 'GET /post', done: () => clk.after(think, () => {
             const v = server;
             net.send(AP, CA, { dur: 520, cls: 'pk', label: '200', done: () => {
               if (inflight === my) inflight = null;
@@ -94,7 +95,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           if (!useCache) {
             if (pc.val == null) { api.say('The post has not loaded yet.'); return; }
             const t0 = clk.t; pc.saving = true; count();
-            net.send(pc, AP, { dur: 620, cls: 'pk-g', label: 'POST like', done: () => clk.after(200, () => {
+            net.send(pc, AP, { dur: 620, cls: 'pk-g', label: 'POST like', done: () => clk.after(think, () => {
               const ok = Math.random() * 100 >= errPct;
               if (ok) server++;
               const v = server;
@@ -114,7 +115,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
           CP.forEach(c => { if (!c.loading) c.val = e.data; });
           count();
           api.say('Optimistic update: the cache adds the like at once and all three components show it. The write goes to the server in the background.');
-          net.send(pc, CA, { dur: 220, cls: 'pk-g', label: 'like', done: () => net.send(CA, AP, { dur: 520, cls: 'pk-g', label: 'POST like', done: () => clk.after(200, () => {
+          net.send(pc, CA, { dur: 220, cls: 'pk-g', label: 'like', done: () => net.send(CA, AP, { dur: 520, cls: 'pk-g', label: 'POST like', done: () => clk.after(think, () => {
             const ok = Math.random() * 100 >= errPct;
             if (ok) server++;
             net.send(AP, CA, { dur: 520, cls: ok ? 'pk' : 'pk-x', label: ok ? '200' : '500', done: () => {
@@ -152,11 +153,27 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
             if (ht > 2000) { ht = 0; keep(hist, reqT.filter(t => t > clk.t - 2000).length, 20); }
             reqT = reqT.filter(t => t > clk.t - 4000);
           },
+          hands: () => [
+            ...CP.map(c => ({ id: c.id, do: `Remount the ${c.label}` })),
+            ...(useCache ? [{ id: 'ca', do: entry ? 'Clear the cache' : 'Fill the cache again' }] : []),
+            { id: 'api', do: think > 200 ? 'Make the server fast' : 'Make the server slow' }
+          ],
           click(id) {
+            if (id === 'ca' && useCache) {
+              if (entry) clearCache();
+              else { openPage(); api.say('All three components ask for the post. The empty cache sends one request and shares the answer.'); }
+              return;
+            }
+            if (id === 'api') {
+              think = think > 200 ? 200 : 2000;
+              api.say(think > 200 ? (useCache ? 'The server now needs 2 s per request. Cached data still shows at once. Only an empty cache makes the user wait.' : 'The server now needs 2 s per request. Without a cache, every component waits for it each time.') : 'The server answers quickly again.', think > 200);
+              return;
+            }
             const c = CP.find(x => x.id === id);
             if (!c) return;
+            const kept = !!entry, isFresh = fresh();
             mountC(c);
-            api.say(useCache ? (fresh() ? `${c.label} remounted and got fresh data from the cache: no request.` : `${c.label} remounted. It shows the cached copy at once and the cache refreshes it in the background (stale-while-revalidate).`) : `${c.label} remounted with no cache, so it shows a spinner and fetches again.`);
+            api.say(useCache ? (!kept ? `${c.label} remounted. The cache is empty, so it waits for the server.` : isFresh ? `${c.label} remounted and got fresh data from the cache: no request.` : `${c.label} remounted. It shows the cached copy at once and the cache refreshes it in the background (stale-while-revalidate).`) : `${c.label} remounted with no cache, so it shows a spinner and fetches again.`);
           },
           scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [];
@@ -170,7 +187,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
               if (fr > 0) items.push(bar3('fr-bar', p, w, fr, 'slate'));
               items.push({ t: 'text', k: 'ca-v', p: [p[0], 0.02, p[2] + 0.95], text: entry ? `post 42: ${entry.data} likes` : 'no data yet', size: 0.24, c: 'muted', flat: true });
             }
-            items.push(node3({ ...AP, sub: server + ' likes' }, P3, w));
+            items.push(node3({ ...AP, sub: `${server} likes${think > 200 ? ', slow' : ''}` }, P3, w));
             return { items };
           },
           packets: (W, DD) => net.pk3(map3(W, DD)),
@@ -187,7 +204,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
               if (fr > 0) o += bar2(c.x - w / 2 + 8, c.y + 32, w - 16, fr, 'f-done');
               o += T(c.x, c.y + 56, entry ? `post 42: ${entry.data} likes` : 'no data yet', 'mut halo');
             }
-            o += box({ ...AP, sub: server + ' likes' }, P(AP), w);
+            o += box({ ...AP, sub: `${server} likes${think > 200 ? ', slow' : ''}` }, P(AP), w);
             return o + net.draw(P);
           },
           stats() {
@@ -275,7 +292,7 @@ async function optimistic(key, update, write) {
       legend: [['var(--red)', 'HTTP request from the browser, or a failure'], ['var(--slate)', 'HTTP response'], ['var(--gold)', 'Pushed event or socket frame']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const CL = { id: 'c', label: 'Browser', x: 0, y: 0 }, SV = { id: 's', label: 'Server', x: 1, y: 0 };
+        const CL = { id: 'c', label: 'Browser', x: 0, y: 0, click: true }, SV = { id: 's', label: 'Server', x: 1, y: 0, click: true };
         const ONE = 650, HDR = 800, SSEB = 20, WSB = 6; // one-way trip (sim ms); overhead bytes per HTTP round trip, SSE event, WS frame
         const DIR = { short: 'a new request every few seconds, news or not', long: 'the server holds each request until there is news', sse: 'one long response: server to browser only', ws: 'one socket: frames go both ways' };
         let method = 'short', rate = 18, iv = 3000;
@@ -417,6 +434,19 @@ async function optimistic(key, update, write) {
           } });
           api.say(method === 'sse' ? 'An event stream only carries data from server to browser, so sending needs a separate POST with its own headers.' : 'With polling, sending is a normal POST request.');
         }
+        /* The network comes back early. The client does not know: it still waits for its own next try. */
+        function reconnect() {
+          outage = clk.t;
+          const left = retryAt > clk.t ? f1((retryAt - clk.t) / 1000) : '';
+          api.say(left ? `The network is back, but the browser does not know yet. Its next try is in ${left} s.` : method === 'short' ? 'The network is back. The next poll collects everything that was missed.' : 'The network is back. The browser is connecting again.');
+        }
+        function happen() {
+          newEvent(false);
+          api.say(`Event ${eid} happened on the server. ` + (method === 'short' ? 'The server cannot call the browser, so the event waits for the next poll.'
+            : persist() ? 'The line is open, so it is on its way already.'
+              : down() ? 'The line is down, so it waits in the log until the browser is back.'
+                : method === 'long' ? 'It goes out with the answer to the waiting request, or with the next one.' : 'The line is not open yet, so it waits in the log.'));
+        }
         start('short');
         const span = () => Math.min(60000, Math.max(5000, clk.t - t0m));
         const clientNode = () => {
@@ -439,6 +469,16 @@ async function optimistic(key, update, write) {
             const cut = clk.t - 60000;
             reqT = reqT.filter(t => t > cut); byT = byT.filter(b => b[0] > cut);
           },
+          hands: () => [
+            { id: 'c', do: down() ? 'Restore the network' : 'Cut the connection' },
+            { id: 's', do: 'Create an event' },
+            { id: 'scr', do: 'Send a message' }
+          ],
+          click(id) {
+            if (id === 'c') { if (down()) reconnect(); else drop(); }
+            if (id === 's') happen();
+            if (id === 'scr') send();
+          },
           scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [], a = P3(CL), b = P3(SV), on = persist(), dashed = down() || !on;
             items.push({ t: 'link', k: 'conn-' + (dashed ? 'd' : 's'), from: 'n-c', to: 'n-s', ya: 0.06, yb: 0.06, c: down() ? 'red' : on ? 'slate' : 'line', dashed, w: on ? 3.6 : 2.2 });
@@ -446,7 +486,7 @@ async function optimistic(key, update, write) {
             items.push({ t: 'text', k: 'dir', p: [(a[0] + b[0]) / 2, 0.02, a[2] + 0.95], text: DIR[method], size: 0.26, c: 'muted', flat: true });
             const pw = Math.min(W * 0.4, 5.2), z0 = a[2] + 1.45, pd = Math.min(2.8, DD / 2 - 0.35 - z0), zc = z0 + pd / 2;
             const lx = -W / 2 + 0.3 + pw / 2, rx = W / 2 - 0.3 - pw / 2;
-            items.push({ t: 'block', k: 'scr', p: [lx, 0, zc], s: [pw, 0.1, pd], c: 'panel', noPop: true });
+            items.push({ t: 'block', k: 'scr', p: [lx, 0, zc], s: [pw, 0.1, pd], c: 'panel', noPop: true, pick: true, pid: 'scr' });
             items.push({ t: 'text', k: 'scr-h', p: [lx - pw / 2 + 0.2, 0.12, z0 + 0.25], text: 'On screen, newest first', size: 0.22, c: 'muted', flat: true, ax: 'left' });
             const rh = Math.min(0.5, (pd - 0.6) / 5);
             recv.forEach((r, i) => items.push({ t: 'block', k: 'rx-' + r.id, nofit: true, p: [lx, 0.1, z0 + 0.55 + rh / 2 + i * rh], s: [pw - 0.4, 0.08, rh * 0.82], c: i ? 'slate' : 'gold', onTop: true, label: `event ${r.id}${r.own ? ' (yours)' : ''}: ${f1(r.d / 1000)} s late`, fs: Math.min(0.2, rh * 0.5), glow: !i }));
@@ -464,13 +504,14 @@ async function optimistic(key, update, write) {
             o += T((a.x + b.x) / 2, a.y + 46, DIR[method], 'mut');
             o += box(clientNode(), a, w) + box(serverNode(), b, w);
             const pw = Math.min(W * 0.44, 300), py = a.y + 70, ph = Math.max(120, Math.min(H - py - 14, 230)), lx = 10, rx = W - 10 - pw;
-            o += `<rect class="panel" x="${lx}" y="${f1(py)}" width="${f1(pw)}" height="${f1(ph)}" rx="10"/>` + T(lx + 12, py + 20, 'On screen, newest first', 'mut', 'start');
+            o += `<g data-id="scr"><rect class="panel" x="${lx}" y="${f1(py)}" width="${f1(pw)}" height="${f1(ph)}" rx="10"/>` + T(lx + 12, py + 20, 'On screen, newest first', 'mut', 'start');
             const rh = Math.min(24, (ph - 32) / 5);
             recv.forEach((r, i) => {
               const y = py + 30 + i * rh;
               o += `<rect class="${i ? 'f-done' : 'f-act'}" x="${lx + 10}" y="${f1(y)}" width="${f1(pw - 20)}" height="${f1(rh - 4)}" rx="4"/>` +
                 T(lx + 18, y + rh / 2 + 2, `event ${r.id}${r.own ? ' (yours)' : ''}`, 'on', 'start') + T(lx + pw - 18, y + rh / 2 + 2, `${f1(r.d / 1000)} s late`, 'on', 'end');
             });
+            o += '</g>';
             o += `<rect class="panel" x="${f1(rx)}" y="${f1(py)}" width="${f1(pw)}" height="${f1(ph)}" rx="10"/>` + T(rx + 12, py + 20, 'Server event log', 'mut', 'start') + T(rx + pw - 12, py + 20, 'gold: not on screen yet', 'mut', 'end');
             const cs = 26, gp = 6, cols = Math.max(3, Math.floor((pw - 20) / (cs + gp))), rows = Math.max(1, Math.floor((ph - 36) / (cs + gp)));
             log.slice(-cols * rows).forEach((e, i) => {
@@ -553,25 +594,49 @@ function connect(url, onEvent) {
       legend: [['var(--red)', 'Search request, or an aborted one'], ['var(--slate)', 'Search results'], ['var(--gold)', 'Results served from the client cache']],
       mount(api) {
         const clk = Clock(), net = Net();
-        const CA = { id: 'ca', label: 'Result cache', x: 0, y: 0 }, IN = { id: 'in', label: 'Search box', x: .36, y: 0 }, AP = { id: 'api', label: 'Search API', x: 1, y: 0 };
+        const CA = { id: 'ca', label: 'Result cache', x: 0, y: 0, click: true }, IN = { id: 'in', label: 'Search box', x: .36, y: 0, click: true }, AP = { id: 'api', label: 'Search API', x: 1, y: 0, click: true };
         const WORDS = ['react', 'redux', 'react hooks', 'rust', 'react', 'redis'];
-        const DICT = ['react', 'react hooks', 'react native', 'react query', 'react router', 'redux', 'redux toolkit', 'redis', 'regex', 'remix', 'rest api', 'reduce', 'rust', 'rust async', 'ruby', 'rollup'];
+        const DICT = ['react', 'react hooks', 'react native', 'react query', 'react router', 'redux', 'redux toolkit', 'redis', 'regex', 'remix', 'rest api', 'reduce', 'rust', 'rust async', 'ruby', 'rollup',
+          'angular', 'apollo', 'api design', 'astro', 'async await', 'babel', 'bun', 'big o', 'css', 'css grid', 'css flexbox', 'cache', 'cdn', 'cookies', 'debounce', 'deno', 'django', 'docker', 'eslint', 'expo', 'express',
+          'fetch', 'figma', 'firebase', 'flutter', 'git', 'github', 'go', 'graphql', 'hash map', 'html', 'http', 'http caching', 'indexeddb', 'ios', 'java', 'javascript', 'jest', 'json', 'kafka', 'kotlin', 'kubernetes',
+          'linux', 'load balancer', 'mongodb', 'mysql', 'next.js', 'node', 'npm', 'oauth', 'php', 'postgres', 'python', 'python list', 'queue', 'quicksort', 'sql', 'svelte', 'swift', 'swiftui', 'system design',
+          'tailwind', 'tcp', 'typescript', 'typescript generics', 'udp', 'unit test', 'vite', 'vitest', 'vue', 'webassembly', 'webpack', 'websocket', 'xml', 'yaml', 'yarn', 'zod', 'zustand'];
         let deb = 0, mode = 'none', cacheOn = false, minLen = 1, jit = true;
         let q = '', wi = 0, ci = 0, wait = 700, phase = 'type';
+        let mine = 0, slowNext = false; // mine: until when the reader is the one typing; slowNext: the next answer takes 3 s
         let timer = null, cache = new Map(), fl = [], seq = 0, latest = 0, shownSeq = 0, shown = null, working = 0;
         let keys = 0, sent = 0, wrong = 0, hits = 0, killed = 0, ttr = [];
         const reset = () => { keys = sent = wrong = hits = killed = 0; ttr = []; };
-        api.controls(R('deb', 'Debounce', 0, 600, 50, 0, ' ms') +
+        api.controls(Txt('q', 'Type it yourself', '', 12) + R('deb', 'Debounce', 0, 600, 50, 0, ' ms') +
           S('mode', 'Stale responses', [['none', 'Show every response'], ['ignore', 'Ignore out-of-date ones'], ['abort', 'Abort old requests']], 'none') +
           C('cache', 'Cache results by query', false) + R('min', 'Minimum length', 1, 3, 1, 1) +
-          S('lat', 'Server', [['jit', 'Jittery: 0.1 to 1.2 s'], ['steady', 'Steady: 0.35 s']], 'jit'), (k, v) => {
+          S('lat', 'Server', [['jit', 'Jittery: 0.1 to 1.2 s'], ['steady', 'Steady: 0.35 s']], 'jit'), change);
+        function change(k, v) {
+          if (k === 'q') { typed(v); return; }
           if (k === 'deb') { deb = v; api.say(v ? `Debounce ${v} ms: a request goes out only after the user stops typing for ${v} ms. Fewer requests, but results start a little later.` : 'No debounce: every keystroke sends a request.'); }
           if (k === 'mode') { mode = v; api.say({ none: 'Every response is shown when it arrives, even if a newer one already arrived. That is the classic race bug.', ignore: 'Each request gets a number; a response is shown only if it belongs to the latest one. Correct, but the server still does the work.', abort: 'Each new request aborts the previous one with an AbortController. Correct results, and the browser stops waiting for old answers.' }[v]); }
           if (k === 'cache') { cacheOn = v; if (!v) cache = new Map(); api.say(v ? 'Results are stored by query text. Typing a prefix you typed before shows results instantly with no request.' : 'Cache off.'); }
           if (k === 'min') { minLen = v; api.say(v > 1 ? `Nothing is sent until the box has ${v} characters. One-letter queries match too much to be useful and are the most expensive.` : 'Minimum length 1: even a single letter sends a request.'); }
           if (k === 'lat') jit = v === 'jit';
           reset();
-        });
+        }
+        /* The reader types: every change of the box is a keystroke, and Enter searches without waiting. */
+        function typed(v) {
+          const box = String(api.get('q') ?? '');
+          if (v === 'enter' && (box !== 'enter' || q === 'enter')) { // the Enter key, not the word
+            mine = q ? clk.t + 8000 : 0;
+            if (timer) { const t = timer; timer = null; fire(t.q, t.t0); api.say('Enter: the search goes out at once, without waiting for the pause.'); }
+            return;
+          }
+          const s = (typeof v === 'string' ? v : box).toLowerCase().trimStart().slice(0, 24);
+          if (s === q) { if (s) mine = clk.t + 8000; return; }
+          if (s && mine <= clk.t) api.say('Your turn: every key you press goes through the same search box.');
+          q = s; key();
+          if (s) mine = clk.t + 8000; else release(1500);
+        }
+        /* Back to the automatic typing, starting with the next word. */
+        function release(ms) { mine = 0; ci = 0; phase = 'gap'; wait = ms; }
+        function clearBox() { q = ''; api.set('q', ''); key(); release(1500); }
         const search = s => { const r = DICT.filter(d => d.startsWith(s)).slice(0, 4); return r.length ? r : ['no matches']; };
         function abortAll() {
           fl.forEach(r => {
@@ -607,7 +672,8 @@ function connect(url, onEvent) {
           fl.push(r);
           r.pk = net.send(IN, AP, { dur: 380, cls: 'pk-r', label: kq, done: () => {
             working++;
-            clk.after(jit ? 100 + Math.random() * 1100 : 350, () => {
+            const late = slowNext; slowNext = false;
+            clk.after(late ? 3000 : jit ? 100 + Math.random() * 1100 : 350, () => {
               working--;
               if (r.dead) return; // the connection was reset; the server's work is wasted
               r.pk = net.send(AP, IN, { dur: 380, cls: 'pk', label: kq, done: () => {
@@ -624,17 +690,21 @@ function connect(url, onEvent) {
           keys++; timer = null;
           const kq = q, t0 = clk.t;
           if (kq.length < minLen) { shown = null; latest = ++seq; if (mode === 'abort') abortAll(); return; }
-          if (deb > 0) timer = { q: kq, t0, start: clk.t, at: clk.t + deb };
+          if (deb > 0) timer = { q: kq, t0, start: clk.t, at: clk.t + deb, dur: deb };
           else fire(kq, t0);
         }
         const inNode = () => ({ ...IN, sub: `"${q}|"`, cls: shown && shown.bad ? 'hot' : '' });
         const caNode = () => ({ ...CA, sub: cacheOn ? `${cache.size} queries` : 'off', cls: cacheOn ? '' : 'soft' });
-        const apNode = () => ({ ...AP, sub: working ? `${working} working` : 'idle' });
+        const apNode = () => ({ ...AP, sub: slowNext ? 'next answer: slow' : working ? `${working} working` : 'idle', cls: slowNext ? 'hot' : '' });
         const header = () => (shown ? (shown.bad ? `Results for "${shown.q}", box says "${q}"` : `Results for "${shown.q}"`) : q && q.length < minLen ? `Type ${minLen} letters to search` : 'Type to search');
         return {
           tick(dt) {
             clk.tick(dt); net.tick(dt);
             if (timer && clk.t >= timer.at) { const t = timer; timer = null; fire(t.q, t.t0); }
+            if (mine) {
+              if (clk.t > mine) { clearBox(); api.say('No typing for 8 seconds, so the automatic typing continues.'); }
+              return;
+            }
             wait -= dt;
             if (wait <= 0) {
               const word = WORDS[wi % WORDS.length];
@@ -645,11 +715,27 @@ function connect(url, onEvent) {
               else { wi++; phase = 'type'; wait = 0; }
             }
           },
+          hands: () => [
+            { id: 'in', do: q ? 'Clear the search box' : 'Type the next word' },
+            { id: 'api', do: slowNext ? 'Do not slow it down' : 'Slow down the next answer' },
+            { id: 'ca', do: cacheOn ? 'Turn the cache off' : 'Turn the cache on' }
+          ],
+          click(id) {
+            if (id === 'in') {
+              if (q) { clearBox(); api.say(fl.length && mode === 'none' ? 'The box is empty, but an answer is still on its way. Watch what it does to the list.' : 'The box is empty, and so is the list.'); }
+              else { phase = 'gap'; wait = 0; api.say('The next word is typed now.'); }
+            }
+            if (id === 'api') {
+              slowNext = !slowNext;
+              api.say(slowNext ? 'The next request the server gets will take 3 s to answer. Newer answers can overtake it.' : 'The server answers at its normal speed again.', slowNext);
+            }
+            if (id === 'ca') { api.set('cache', !cacheOn); change('cache', !cacheOn); }
+          },
           scene(W, DD) {
             const w = nw3(W), P3 = map3(W, DD), items = [edge3(CA, IN, cacheOn ? '' : 'dash'), edge3(IN, AP)];
             items.push(node3(caNode(), P3, w), node3(inNode(), P3, w), node3(apNode(), P3, w));
             const a = P3(IN);
-            if (timer) items.push(bar3('deb', a, w, (clk.t - timer.start) / deb, 'gold'));
+            if (timer) items.push(bar3('deb', a, w, (clk.t - timer.start) / timer.dur, 'gold'));
             const pw = Math.max(w + 1.4, 4.2), pd = 2.7, z0 = a[2] + 0.575 + 0.45, zc = z0 + pd / 2, x0 = a[0] - pw / 2;
             const bad = !!(shown && shown.bad);
             if (bad) items.push({ t: 'tile', k: 'dd-warn', nofit: true, p: [a[0], 0.004, zc], s: [pw + 0.24, pd + 0.24], c: 'red', o: 0.45 });
@@ -663,7 +749,7 @@ function connect(url, onEvent) {
             const w = nodeW(W, 116), P = mapper(W, H, w, 40, 40), a = P(IN);
             let o = line(P(CA), a, cacheOn ? '' : 'dash') + line(a, P(AP));
             o += box(caNode(), P(CA), w) + box(inNode(), a, w) + box(apNode(), P(AP), w);
-            if (timer) o += bar2(a.x - w / 2 + 8, a.y + 31, w - 16, (clk.t - timer.start) / deb, 'f-act');
+            if (timer) o += bar2(a.x - w / 2 + 8, a.y + 31, w - 16, (clk.t - timer.start) / timer.dur, 'f-act');
             const pw = Math.min(Math.max(w + 90, 220), W - 20), px = Math.max(10, Math.min(W - 10 - pw, a.x - pw / 2)), py = a.y + 44, ph = 36 + 4 * 24;
             const bad = !!(shown && shown.bad);
             o += `<rect class="panel" x="${f1(px)}" y="${f1(py)}" width="${f1(pw)}" height="${ph}" rx="8"${bad ? ' style="stroke:var(--red);stroke-width:2.5"' : ''}/>`;
