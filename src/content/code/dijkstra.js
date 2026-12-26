@@ -47,6 +47,7 @@ function dijkstra(graph, start) {
 }
 
 function pathTo(prev, start, target) {
+  if (target !== start && !(target in prev)) return null;   // no route
   const path = [target];
   while (path.at(-1) !== start) path.push(prev[path.at(-1)]);
   return path.reverse();

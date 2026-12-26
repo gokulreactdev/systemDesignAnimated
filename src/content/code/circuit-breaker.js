@@ -3,27 +3,31 @@ class CircuitBreaker {
     this.maxFailures = maxFailures;
     this.coolDownMs = coolDownMs;
     this.failures = 0;
-    this.openedAt = null;
+    this.openedAt = null;      // null means closed
+    this.trialRunning = false;
   }
 
   async call(fn, fallback) {
-    if (this.openedAt !== null) {
-      if (Date.now() - this.openedAt < this.coolDownMs) return fallback;   // open: fail fast
-      // cool-down over: half-open, let this one call try
+    const trial = this.openedAt !== null;
+    if (trial) {
+      const waiting = Date.now() - this.openedAt < this.coolDownMs;
+      if (waiting || this.trialRunning) return fallback;       // open: fail fast
+      this.trialRunning = true;                                // half-open: only this call may try
     }
-    let result;
     try {
-      result = await fn();
+      const result = await fn();
+      if (trial || this.openedAt === null) {
+        this.failures = 0;
+        this.openedAt = null;                                  // closed again
+      }
+      return result;
     } catch {
       this.failures++;
-      if (this.openedAt !== null || this.failures >= this.maxFailures) {
-        this.openedAt = Date.now();                                        // (re)open
-      }
+      if (trial || this.failures >= this.maxFailures) this.openedAt = Date.now();   // (re)open
       return fallback;
+    } finally {
+      if (trial) this.trialRunning = false;
     }
-    this.failures = 0;
-    this.openedAt = null;                                                  // closed again
-    return result;
   }
 }
 

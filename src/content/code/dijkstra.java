@@ -28,6 +28,7 @@ class Dijkstra {
     }
 
     static List<String> pathTo(Map<String, String> prev, String start, String target) {
+        if (!target.equals(start) && !prev.containsKey(target)) return List.of();   // no route
         LinkedList<String> path = new LinkedList<>(List.of(target));
         while (!path.getFirst().equals(start)) path.addFirst(prev.get(path.getFirst()));
         return path;

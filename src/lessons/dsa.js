@@ -193,7 +193,7 @@ import { App } from '../registry.js';
       }
     },
     body: `<h2>Counting steps, not seconds</h2>
-      <p>Big-O describes how the number of basic steps grows as the input grows. It ignores constants and small terms because, at scale, the shape of the curve wins: an O(n log n) sort on a slow laptop beats an O(n²) sort on a supercomputer once n is in the millions.</p>
+      <p>Big-O describes how the number of basic steps grows as the input grows. It ignores constants and small terms because, at scale, the shape of the curve wins: an O(n log n) sort beats an O(n²) sort on a computer a thousand times faster once n passes about 20,000.</p>
       <h3>Reading a complexity</h3>
       <ul><li><b>Drop constants:</b> 3n + 20 is O(n).</li><li><b>Keep the biggest term:</b> n² + n log n is O(n²).</li><li><b>Different inputs get different letters:</b> looping over two arrays of sizes a and b is O(a + b), nesting them is O(a · b).</li><li><b>Halving each step gives log n:</b> binary search, balanced trees and heaps.</li></ul>
       <h3>Best, average, worst</h3>
@@ -273,7 +273,7 @@ def exponential(a):         # O(2^n): every subset
       <ul><li><b>Opposite ends, moving inward:</b> pair sums, palindromes, container with most water, 3Sum (fix one item, two-pointer the rest).</li><li><b>Same direction, fast and slow:</b> remove duplicates in place, partition arrays, detect a cycle in a linked list.</li><li><b>Two arrays:</b> merge two sorted lists, find their intersection.</li></ul>
       <p class="key">Spot it when the input is sorted (or can be sorted cheaply) and a brute force would check every pair. Two pointers turns O(n²) into O(n).</p>
       <h3>Arrays in memory</h3>
-      <p>An array stores items next to each other, so reading a[i] is one address calculation: O(1). Inserting in the middle shifts everything after it: O(n). Dynamic arrays (Python lists, Java ArrayList) double their capacity when full, which keeps appends O(1) amortized.</p>`,
+      <p>An array stores items next to each other, so reading a[i] is one address calculation: O(1). Inserting in the middle shifts everything after it: O(n). Dynamic arrays (Python lists, Java ArrayList) grow by a constant factor when full, Java's by half, which keeps appends O(1) amortized.</p>`,
     table: { title: 'Array operations', head: ['Operation', 'Time'], rows: [['Read or write a[i]', 'O(1)'], ['Append (dynamic array)', 'O(1) amortized'], ['Insert or delete in the middle', 'O(n)'], ['Search unsorted', 'O(n)'], ['Search sorted (binary search)', 'O(log n)'], ['Two-pointer pair search', 'O(n)']] },
     practice: { items: ['Two Sum II (input array is sorted)', 'Valid Palindrome', 'Container With Most Water', '3Sum', 'Remove Duplicates from Sorted Array', 'Trapping Rain Water'] },
     code: {
@@ -525,7 +525,7 @@ def lower_bound(a, target):
         }
         [a[i], a[hi]] = [a[hi], a[i]];
         d.push(i);
-        P(`Swap the pivot ${pv} into index ${i}. Everything left of it is smaller, everything right is larger.`, 5, { [i]: 'done' }, { rg: [lo, hi] });
+        P(`Swap the pivot ${pv} into index ${i}. Everything left of it is smaller, and nothing to the right is smaller.`, 5, { [i]: 'done' }, { rg: [lo, hi] });
         qs(lo, i - 1); qs(i + 1, hi);
       };
       qs(0, n - 1);
@@ -563,7 +563,7 @@ def lower_bound(a, target):
       <h3>Stability</h3>
       <p>A stable sort keeps equal items in their original order. That matters when you sort by one key and then another, for example orders by date, then by customer.</p>
       <p class="key">You can't beat O(n log n) with comparisons alone. Counting sort and radix sort go faster by using the values themselves, when the range of keys is small.</p>`,
-    table: { title: 'Sorting at a glance', head: ['Algorithm', 'Best', 'Average', 'Worst', 'Extra space', 'Stable'], rows: [['Bubble', 'O(n)', 'O(n²)', 'O(n²)', 'O(1)', 'yes'], ['Selection', 'O(n²)', 'O(n²)', 'O(n²)', 'O(1)', 'no'], ['Insertion', 'O(n)', 'O(n²)', 'O(n²)', 'O(1)', 'yes'], ['Merge', 'O(n log n)', 'O(n log n)', 'O(n log n)', 'O(n)', 'yes'], ['Quick', 'O(n log n)', 'O(n log n)', 'O(n²)', 'O(log n)', 'no'], ['Heap', 'O(n log n)', 'O(n log n)', 'O(n log n)', 'O(1)', 'no'], ['Counting', 'O(n + k)', 'O(n + k)', 'O(n + k)', 'O(k)', 'yes']] },
+    table: { title: 'Sorting at a glance', head: ['Algorithm', 'Best', 'Average', 'Worst', 'Extra space', 'Stable'], rows: [['Bubble', 'O(n)', 'O(n²)', 'O(n²)', 'O(1)', 'yes'], ['Selection', 'O(n²)', 'O(n²)', 'O(n²)', 'O(1)', 'no'], ['Insertion', 'O(n)', 'O(n²)', 'O(n²)', 'O(1)', 'yes'], ['Merge', 'O(n log n)', 'O(n log n)', 'O(n log n)', 'O(n)', 'yes'], ['Quick', 'O(n log n)', 'O(n log n)', 'O(n²)', 'O(log n)', 'no'], ['Heap', 'O(n log n)', 'O(n log n)', 'O(n log n)', 'O(1)', 'no'], ['Counting', 'O(n + k)', 'O(n + k)', 'O(n + k)', 'O(n + k)', 'yes']] },
     practice: { items: ['Sort an Array (implement merge sort and quick sort)', 'Sort Colors (Dutch national flag)', 'Merge Intervals', 'Kth Largest Element in an Array (quickselect)', 'Largest Number', 'Count of Smaller Numbers After Self (merge sort trick)'] },
     code: {
       title: 'Merge sort and quick sort', src: `
@@ -719,7 +719,7 @@ def reverse_recursive(head):
         ops.forEach((o, k) => {
           if (o.op === 'push') { st.push(o.v); q.push(o.v); r.p({ st, q, k, add: 1 }, `push ${o.v}: the stack puts it on top; the queue puts it at the back.`, k); }
           else {
-            if (!st.length) { r.p({ st, q, k, empty: 1 }, 'pop on an empty structure: in real code this raises an error.', k); return; }
+            if (!st.length) { r.p({ st, q, k, empty: 1 }, 'pop on an empty structure: Python raises an error here, JavaScript returns undefined.', k); return; }
             r.p({ st, q, k, rm: 1 }, `pop: the stack will remove its top (${st[st.length - 1]}); the queue will remove its front (${q[0]}).`, k);
             const a = st.pop(), b = q.shift();
             r.p({ st, q, k, out: [a, b] }, `Stack returned ${a} (last in, first out). Queue returned ${b} (first in, first out).`, k);
@@ -1226,7 +1226,7 @@ print(k_largest([9, 4, 7, 1, 8, 2, 6, 3], 3))   # [9, 8, 7]` }
       <p class="key">Mark a node as seen when you add it to the queue, not when you pop it. Otherwise the same node can be queued many times.</p>
       <h3>Variations</h3>
       <p>Multi-source BFS starts with several nodes in the queue (rotting oranges, distance to nearest exit). Bidirectional BFS searches from both ends and meets in the middle. 0-1 BFS uses a deque for edges that cost 0 or 1.</p>`,
-    table: { title: 'Cost (V nodes, E edges)', head: ['', 'BFS', 'DFS'], rows: [['Time', 'O(V + E)', 'O(V + E)'], ['Extra space', 'O(V) queue', 'O(V) stack'], ['Shortest path (unweighted)', 'yes', 'no'], ['Uses', 'levels, nearest', 'cycles, order, components']] },
+    table: { title: 'Cost (V nodes, E edges)', head: ['', 'BFS', 'DFS'], mono: false, rows: [['Time', 'O(V + E)', 'O(V + E)'], ['Extra space', 'O(V) queue', 'O(E) stack as shown, O(V) if recursive'], ['Shortest path (unweighted)', 'yes', 'no'], ['Uses', 'levels, nearest', 'cycles, order, components']] },
     practice: { items: ['Number of Islands', 'Flood Fill', 'Rotting Oranges (multi-source BFS)', 'Clone Graph', 'Course Schedule (cycle detection / topological sort)', 'Word Ladder', 'Pacific Atlantic Water Flow'] },
     code: {
       title: 'BFS and DFS on an adjacency list', src: `
@@ -1249,13 +1249,16 @@ def bfs(start):
                 q.append(nb)
     return order
 
-def dfs(node, seen=None):
-    seen = seen if seen is not None else []
-    seen.append(node)
-    for nb in graph[node]:
-        if nb not in seen:
-            dfs(nb, seen)
-    return seen
+def dfs(start):
+    seen, order = set(), []           # a set, so each "seen?" check is O(1)
+    def visit(node):
+        seen.add(node)
+        order.append(node)
+        for nb in graph[node]:
+            if nb not in seen:
+                visit(nb)
+    visit(start)
+    return order
 
 print(bfs('A'))   # ['A', 'B', 'C', 'H', 'D', 'E', 'F', 'G', 'I']
 print(dfs('A'))   # ['A', 'B', 'D', 'C', 'E', 'G', 'F', 'I', 'H']` }
@@ -1347,7 +1350,7 @@ print(dfs('A'))   # ['A', 'B', 'D', 'C', 'E', 'G', 'F', 'I', 'H']` }
       <ul><li><b>Unweighted graph:</b> plain BFS is simpler and faster.</li><li><b>Negative edges:</b> Bellman-Ford, O(V·E). It also detects negative cycles.</li><li><b>All pairs, small graph:</b> Floyd-Warshall, O(V³).</li><li><b>One target with a good distance estimate</b> (maps, games): A* adds a heuristic to aim the search.</li></ul>
       <p class="key">Route planners, network routing (OSPF) and many "minimum cost" interview problems are Dijkstra underneath.</p>`,
     table: { title: 'Cost', head: ['Implementation', 'Time'], rows: [['Binary heap', 'O((V + E) log V)'], ['Array scan, dense graphs', 'O(V²)'], ['Fibonacci heap', 'O(E + V log V)'], ['Space', 'O(V + E)']] },
-    practice: { items: ['Network Delay Time', 'Path With Minimum Effort', 'Cheapest Flights Within K Stops', 'Swim in Rising Water', 'Path with Maximum Probability', 'Minimum Cost to Make at Least One Valid Path'] },
+    practice: { items: ['Network Delay Time', 'Path With Minimum Effort', 'Cheapest Flights Within K Stops (track the stops used as well as the city)', 'Swim in Rising Water', 'Path with Maximum Probability', 'Minimum Cost to Make at Least One Valid Path'] },
     code: {
       title: 'Dijkstra with a priority queue', src: `
 import heapq
@@ -1370,6 +1373,8 @@ def dijkstra(graph, start):
     return dist, prev
 
 def path_to(prev, start, target):
+    if target != start and target not in prev:
+        return None                       # no route
     path = [target]
     while path[-1] != start:
         path.append(prev[path[-1]])
@@ -1445,7 +1450,7 @@ def path_to(prev, start, target):
       <ol><li>Define the state in words: <i>dp[i][j] = length of the LCS of the first i letters of A and the first j letters of B.</i></li><li>Write the transition: match → diagonal + 1; otherwise the max of dropping a letter from either string.</li><li>Set base cases: empty prefixes give 0.</li><li>Pick the fill order and read the answer from dp[m][n].</li></ol>
       <p class="key">Classic families: 1-D (climbing stairs, house robber, coin change), 2-D on two strings (LCS, edit distance), knapsack (take it or leave it), intervals (burst balloons) and DP on trees.</p>
       <p>A subsequence keeps order but may skip letters: "BCBA" is a subsequence of both "ABCBDAB" and "BDCABA". There can be several longest ones; the walk back finds one.</p>`,
-    table: { title: 'Famous DP problems', head: ['Problem', 'State', 'Time'], mono: false, rows: [['Climbing stairs', 'dp[i] ways to step i', 'O(n)'], ['Coin change', 'dp[x] fewest coins for x', 'O(n·k)'], ['0/1 knapsack', 'dp[i][w] best value', 'O(n·W)'], ['LCS', 'dp[i][j] prefixes', 'O(m·n)'], ['Edit distance', 'dp[i][j] edits', 'O(m·n)'], ['Longest increasing subsequence', 'dp[i] ending at i', 'O(n log n)']] },
+    table: { title: 'Famous DP problems', head: ['Problem', 'State', 'Time'], mono: false, rows: [['Climbing stairs', 'dp[i] ways to step i', 'O(n)'], ['Coin change', 'dp[x] fewest coins for x', 'O(n·k)'], ['0/1 knapsack', 'dp[i][w] best value', 'O(n·W)'], ['LCS', 'dp[i][j] prefixes', 'O(m·n)'], ['Edit distance', 'dp[i][j] edits', 'O(m·n)'], ['Longest increasing subsequence', 'dp[i] ending at i', 'O(n²), or O(n log n) with binary search']] },
     practice: { items: ['Climbing Stairs', 'House Robber', 'Coin Change', 'Longest Increasing Subsequence', 'Longest Common Subsequence', 'Edit Distance', 'Partition Equal Subset Sum', 'Word Break'] },
     code: {
       title: 'LCS, bottom-up and top-down', src: `
@@ -1518,14 +1523,15 @@ print(lcs("ABCBDAB", "BDCABA"))   # BCBA` }
             if (at) { r.p(S({ tr: [row, c], bad: at }), `Row ${row}, col ${c}: attacked by the queen at (${at[0]}, ${at[1]}). Skip.`, 3); continue; }
             q[row] = c;
             r.p(S({ tr: [row, c] }), `Row ${row}, col ${c} is safe. Place a queen and move to row ${row + 1}.`, 4);
+            const had = sols.length;
             solve(row + 1);
             if (stop) return;
             q[row] = -1;
-            r.p(S({ back: [row, c] }), `Nothing below worked with a queen at (${row}, ${c}). Remove it and try the next column.`, 6);
+            r.p(S({ back: [row, c] }), sols.length > had ? `Every board with a queen at (${row}, ${c}) has been tried. Remove it and look for more solutions.` : `Nothing below worked with a queen at (${row}, ${c}). Remove it and move on.`, 6);
           }
         };
         solve(0);
-        r.p(S({ win: sols.length > 0, fin: 1 }), o.mode === 'first' ? `Found a solution after trying ${tries} squares. Brute force over every placement would check ${n ** n} boards.` : `${sols.length} solutions for n = ${n}, ${tries} squares tried.`, -1);
+        r.p(S({ win: sols.length > 0, fin: 1 }), o.mode === 'first' ? `Found a solution after trying ${tries} squares. Trying every board with one queen per row would mean ${n ** n} boards.` : `${sols.length} solutions for n = ${n}, ${tries} squares tried.`, -1);
         return r.fr;
       },
       draw(s, W, H) {
@@ -1554,7 +1560,7 @@ print(lcs("ABCBDAB", "BDCABA"))   # BCBA` }
       <p>Undoing is what lets one shared board (or list, or set) serve the whole search, instead of copying it at every level.</p>
       <h3>Recursion in one paragraph</h3>
       <p>A recursive function needs a base case that stops, and a step that moves toward it. Each call gets its own frame on the call stack holding its local variables, which is why deep recursion can overflow (Python's default limit is about 1,000 frames).</p>
-      <p class="key">Pruning is everything. Placing one queen per row already cuts n^(n²)… boards down to nⁿ; checking attacks as you go cuts it to a few hundred tries for n = 8.</p>
+      <p class="key">Pruning is everything. There are about 4.4 billion ways to put 8 queens on a chessboard. One queen per row cuts that to 8⁸, about 17 million. Checking attacks as you go finds the first solution after placing 113 queens, and all 92 after about 2,000.</p>
       <h3>Same shape, different problems</h3>
       <p>Subsets (take or skip each item), permutations (pick an unused item), combination sum, word search on a grid, Sudoku and N-Queens all use this template.</p>`,
     table: { title: 'Typical costs', head: ['Problem', 'Time'], rows: [['Subsets', 'O(n · 2ⁿ)'], ['Permutations', 'O(n · n!)'], ['N-Queens', 'O(n!)'], ['Word search (grid m×n, word L)', 'O(m·n·3ᴸ)'], ['Sudoku', 'O(9^empty) worst']] },

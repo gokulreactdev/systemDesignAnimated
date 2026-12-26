@@ -130,7 +130,7 @@ export default {
     ],
     pitfalls: [
       'Creating a new idempotency key on each retry. Then every retry looks like a new payment.',
-      'Retrying at several layers. Three layers that each retry 3 times turn one failure into 27 requests.',
+      'Retrying at several layers. Three layers that each make 3 attempts turn one failure into 27 requests.',
       'Sending each analytics event on its own. Each one wakes the radio and pays the full tail of battery.'
     ],
     quiz: [

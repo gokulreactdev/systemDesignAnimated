@@ -5,6 +5,7 @@ class CircuitBreaker {
     private final long coolDownMs;
     private int failures = 0;
     private Long openedAt = null;    // null means closed
+    private boolean trialRunning = false;
 
     CircuitBreaker(int maxFailures, long coolDownMs) {
         this.maxFailures = maxFailures;
@@ -12,31 +13,35 @@ class CircuitBreaker {
     }
 
     <T> T call(Supplier<T> fn, T fallback) {
-        if (isOpen()) return fallback;                   // open: fail fast
+        boolean trial;
+        synchronized (this) {
+            trial = openedAt != null;
+            if (trial) {
+                boolean waiting = System.currentTimeMillis() - openedAt < coolDownMs;
+                if (waiting || trialRunning) return fallback;    // open: fail fast
+                trialRunning = true;                     // half-open: only this call may try
+            }
+        }
+        boolean ok = false;
         try {
             T result = fn.get();                         // no lock held during the slow call
-            onSuccess();
+            ok = true;
             return result;
         } catch (RuntimeException e) {
-            onFailure();
             return fallback;
+        } finally {
+            record(ok, trial);
         }
     }
 
-    // once the cool-down is over this is false: half-open, so calls may try again
-    private synchronized boolean isOpen() {
-        return openedAt != null && System.currentTimeMillis() - openedAt < coolDownMs;
-    }
-
-    private synchronized void onSuccess() {
-        failures = 0;
-        openedAt = null;                                 // closed again
-    }
-
-    private synchronized void onFailure() {
-        failures++;
-        if (openedAt != null || failures >= maxFailures) {
-            openedAt = System.currentTimeMillis();       // (re)open
+    private synchronized void record(boolean ok, boolean trial) {
+        if (trial) trialRunning = false;
+        if (!ok) {
+            failures++;
+            if (trial || failures >= maxFailures) openedAt = System.currentTimeMillis();   // (re)open
+        } else if (trial || openedAt == null) {
+            failures = 0;
+            openedAt = null;                             // closed again
         }
     }
 

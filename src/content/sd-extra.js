@@ -223,7 +223,7 @@ export default {
       ['Async', 'fast writes, recent writes can be lost'],
       ['Sync', 'slow writes, no acknowledged write lost'],
       ['Semi-sync', 'wait for one replica: a middle ground'],
-      ['Quorum rule', 'R + W > N means reads see the latest write']
+      ['Quorum rule', 'R + W > N means reads see the latest write (with strict quorums)']
     ],
     pitfalls: [
       'Reading your own write from a lagging replica. Read recent writes from the primary or wait for the replica to catch up.',
@@ -244,7 +244,7 @@ export default {
     ideas: [
       { t: 'Sharding', d: 'Data is split across servers by a key, such as user ID, so each server holds only a slice.' },
       { t: 'Why mod N fails', d: 'With hash(key) mod N, changing N changes the answer for most keys, so almost all data must move.' },
-      { t: 'The ring rule', d: 'Each key belongs to the first server clockwise. A new server only takes keys from its neighbour, about 1/N of them.' },
+      { t: 'The ring rule', d: 'Each key belongs to the first server clockwise. A new server only takes keys from the servers next to it. Going from 9 servers to 10 moves about a tenth of the keys.' },
       { t: 'Virtual nodes', d: 'Giving each server many points on the ring evens out the load and spreads a leaving server\'s keys across all others.' }
     ],
     read: [
@@ -266,7 +266,7 @@ export default {
       'Set Virtual nodes per server to 50. The keys per server even out, and a removed server\'s keys spread over all the others.'
     ],
     complexity: [
-      ['Keys moved when adding a server', 'about 1/N'],
+      ['Keys moved when adding a server to N', 'about 1 in N + 1'],
       ['Keys moved with mod N', 'most of them'],
       ['Lookup', 'O(log P) binary search over P ring points'],
       ['Virtual nodes in practice', 'tens to hundreds per server']
@@ -278,7 +278,7 @@ export default {
     ],
     quiz: [
       { q: 'On the ring, which server owns a key?', options: ['The first server clockwise from the key', 'The server with the most keys', 'A random server', 'The server with the lowest name'], a: 0, why: 'That is the ring rule: walk clockwise until you meet a server point.' },
-      { q: 'About how many keys move when you add a server to N servers?', options: ['All of them', 'About half', 'About 1/N', 'None'], a: 2, why: 'The new server only takes keys from one neighbouring stretch of the ring.' },
+      { q: 'About how many keys move when you add a server to N servers?', options: ['All of them', 'About half', 'About 1 in N + 1', 'None'], a: 2, why: 'The new server only takes its own share of the ring. A tenth server takes about a tenth of the keys.' },
       { q: 'What do virtual nodes fix?', options: ['Slow hashing', 'Uneven load between servers', 'Network partitions', 'Lost writes'], a: 1, why: 'Many points per server average out the arc sizes, so shares become fairer.' },
       { q: 'Why is hash(key) mod N a problem when N changes?', options: ['Hashes get slower', 'Keys get lost', 'Servers crash', 'Most keys map to a different server'], a: 3, why: 'Changing the divisor changes the remainder for nearly every key.' }
     ]
@@ -359,7 +359,7 @@ export default {
       'Press Send a burst of 15 with Token bucket. About 8 to 10 get through using saved tokens and refills, then the rest get 429.',
       'Raise Bucket size (burst) to 20 and send a burst again. Now nearly all of it passes.',
       'Pick Fixed window and send bursts near the moment the gold bar resets. Up to twice the limit can slip through.',
-      'Set Client sends / sec to 20. Over time the allowed rate settles at the limit, whatever the client sends.'
+      'Set Client sends / sec to 20. Over time the allowed rate settles at the limit.'
     ],
     complexity: [
       ['Token bucket memory', '2 numbers per key'],
@@ -485,7 +485,7 @@ export default {
     ],
     read: [
       { c: 'red', t: 'Red balls are requests: POST, next id, INSERT, GET, cache lookups and SELECT. A red miss means the cache did not have the code.' },
-      { c: 'slate', t: 'Blue balls are responses: the new ID, the short link, a cache hit, or the 301 redirect.' },
+      { c: 'slate', t: 'Blue balls are responses: the new ID, the short link, a cache hit, or the 302 redirect.' },
       { c: 'gold', t: 'A gold ball labelled set is the app filling the cache. Gold cubes above the cache are the links it holds (up to 3).' },
       { c: 'slate', t: 'Slabs behind the database are stored rows. The newest row glows gold.' }
     ],
@@ -494,7 +494,7 @@ export default {
       'It converts that number to base 62 to get a short code.',
       'It stores code and URL in the database and returns the short link.',
       'To open a link, the API checks the cache first.',
-      'On a miss it reads the database, fills the cache, and sends a 301 redirect.'
+      'On a miss it reads the database, fills the cache, and sends a 302 redirect.'
     ],
     try: [
       'Type a long URL, press Shorten, and read the base 62 steps in the side panel.',

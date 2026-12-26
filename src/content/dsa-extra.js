@@ -9,7 +9,7 @@ export default {
       { t: 'Count steps, not seconds', d: 'Big-O measures how work grows with the input size n. It ignores how fast your computer is and any small fixed costs.' },
       { t: 'Drop constants and small terms', d: '3n + 20 is O(n), and n² + n is O(n²). At large n only the fastest-growing term matters.' },
       { t: 'Halving gives log n', d: 'If each step cuts the remaining work in half, as in binary search, the step count grows like log n: about 20 steps for a million items.' },
-      { t: 'The shape wins at scale', d: 'For tiny inputs every class looks fine. Past a few thousand items, the gap between O(n log n) and O(n²) becomes seconds versus hours.' }
+      { t: 'The shape wins at scale', d: 'For small inputs every class looks fine. At ten million items, a job that takes seconds in O(n log n) takes days in O(n²).' }
     ],
     read: [
       { c: 'slate', t: 'Blue line: O(1), flat no matter how big n gets' },
@@ -228,7 +228,7 @@ export default {
     ],
     quiz: [
       { q: 'Which sort runs in O(n log n) even in its worst case?', options: ['Quick sort', 'Bubble sort', 'Merge sort', 'Insertion sort'], a: 2, why: 'Merge sort always splits evenly and merges in O(n) per level, whatever the input.' },
-      { q: 'In quick sort, what is true right after one partition step?', options: ['The whole array is sorted', 'The pivot is in its final position', 'The smallest item is at index 0', 'The pivot is at the end'], a: 1, why: 'Everything smaller is on its left and everything larger on its right, so the pivot never moves again.' },
+      { q: 'In quick sort, what is true right after one partition step?', options: ['The whole array is sorted', 'The pivot is in its final position', 'The smallest item is at index 0', 'The pivot is at the end'], a: 1, why: 'Nothing larger is on its left and nothing smaller is on its right, so the pivot never moves again.' },
       { q: 'Which sort is fastest on an array that is already almost sorted?', options: ['Insertion sort', 'Selection sort', 'Merge sort', 'Quick sort with the last item as pivot'], a: 0, why: 'Each item only shifts a little, so insertion sort does close to O(n) work.' },
       { q: 'What does it mean for a sort to be stable?', options: ['It never uses extra memory', 'It always takes the same time', 'It cannot crash on empty input', 'Equal items keep their original order'], a: 3, why: 'Stability is about ties: equal items come out in the order they went in.' }
     ]
@@ -305,7 +305,7 @@ export default {
     ],
     try: [
       'Set Operations to push 1, push 2, push 3, pop, pop, pop. The stack returns 3, 2, 1 and the queue returns 1, 2, 3.',
-      'Start Operations with pop. Both are empty, so the caption explains that real code would raise an error here.',
+      'Start Operations with pop. Both are empty, so the caption tells you what real code would do here.',
       'Press Random and, before each pop, predict which value each side will hand back.'
     ],
     complexity: [
@@ -496,7 +496,8 @@ export default {
     ],
     complexity: [
       ['BFS or DFS on V nodes and E edges', 'O(V + E)'],
-      ['Extra memory (queue or stack, plus seen set)', 'O(V)']
+      ['Extra memory for BFS', 'O(V)'],
+      ['Extra memory for DFS', 'O(E) with this stack, O(V) if recursive']
     ],
     pitfalls: [
       'In BFS, marking a node seen when you pop it instead of when you add it. The same node can then sit in the queue many times.',

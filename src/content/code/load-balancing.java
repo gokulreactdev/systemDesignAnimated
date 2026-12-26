@@ -15,6 +15,7 @@ class Balancer {
 
     String twoChoices() {
         List<String> pool = new ArrayList<>(healthy);
+        if (pool.size() < 2) return pool.isEmpty() ? null : pool.get(0);   // nothing to compare
         var rnd = ThreadLocalRandom.current();
         int i = rnd.nextInt(pool.size());
         int j = rnd.nextInt(pool.size() - 1);

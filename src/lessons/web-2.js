@@ -236,21 +236,26 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, avg, pick, spark, nw3, ma
     practice: { title: 'Questions to answer out loud', items: ['Three widgets on a dashboard need the current user. How do you make sure only one request is sent?', 'How would you choose the stale time for a product price versus a list of countries?', 'Walk through an optimistic "add to cart". What happens if the server says the item is out of stock?', 'A user edits a post on one screen. How do the list view and the detail view both end up showing the new title?'] },
     code: {
       title: 'A tiny query cache with de-duplication, stale-while-revalidate and optimistic writes', src: `
-// key -> { data, at (fetch time), promise (request in flight), subs (listeners) }
+// key -> { data, at (fetch time), promise (request in flight), writes (still being saved), subs (listeners) }
 const cache = new Map();
 
 function entryFor(key) {
   let e = cache.get(key);
-  if (!e) { e = { at: 0, subs: new Set() }; cache.set(key, e); }
+  if (!e) { e = { at: -Infinity, writes: 0, subs: new Set() }; cache.set(key, e); }   // -Infinity: always stale
   return e;
 }
+const notify = e => e.subs.forEach(fn => fn());
 
 function fetchOnce(key, fetcher) {
   const e = entryFor(key);
   if (!e.promise) {                       // de-duplicate: one request per key
-    e.promise = fetcher()
-      .then(data => { e.data = data; e.at = Date.now(); e.subs.forEach(fn => fn()); return data; })
-      .finally(() => { e.promise = undefined; });
+    const p = fetcher()
+      .then(data => {
+        if (e.promise === p) { e.data = data; e.at = Date.now(); notify(e); }   // skip it if a write came first
+        return data;
+      })
+      .finally(() => { if (e.promise === p) e.promise = undefined; });
+    e.promise = p;
   }
   return e.promise;
 }
@@ -258,23 +263,26 @@ function fetchOnce(key, fetcher) {
 // Return cached data now; refresh in the background if it is stale.
 function read(key, fetcher, staleMs = 0) {
   const e = entryFor(key);
-  if (Date.now() - e.at >= staleMs) fetchOnce(key, fetcher).catch(() => {});
-  return e.data;                          // undefined only on the very first load
+  if (!e.writes && Date.now() - e.at >= staleMs) fetchOnce(key, fetcher).catch(() => {});
+  return e.data;                          // undefined until the first load is done
 }
 
 async function optimistic(key, update, write) {
   const e = entryFor(key);
   const snapshot = e.data;
+  e.promise = undefined;                  // forget a refetch in flight: its answer would be too old
+  e.writes++;
   e.data = update(snapshot);              // every subscriber sees it in this frame
-  e.subs.forEach(fn => fn());
+  notify(e);
   try {
     await write();
   } catch (err) {
     e.data = snapshot;                    // roll back and let the UI show an error
-    e.subs.forEach(fn => fn());
     throw err;
   } finally {
-    e.at = 0;                             // invalidate: next read refetches
+    e.writes--;
+    e.at = -Infinity;                     // invalidate: the next read refetches
+    notify(e);
   }
 }` }
   }));
@@ -536,14 +544,14 @@ async function optimistic(key, update, write) {
       <h3>Long polling</h3>
       <p>The browser sends a request and the server does not answer until it has something, or until a timeout (often 20 to 60 s) passes. Then the browser immediately asks again. Delay drops to roughly one network trip, and empty answers become rare. Each event still costs a full request and response, and the server must keep many requests open at once, which suits event-driven servers better than thread-per-request ones.</p>
       <h3>Server-sent events</h3>
-      <p>The browser opens one GET with <code>new EventSource(url)</code> and the server answers with <code>Content-Type: text/event-stream</code>, then keeps writing lines such as <code>id: 42</code> and <code>data: {...}</code> as events happen. It is plain HTTP, so it passes through most infrastructure. Reconnection is built in: if the connection drops, the browser waits for the reconnection time (the server can set it with a <code>retry:</code> line, in milliseconds) and reconnects, sending the last ID it saw in a <code>Last-Event-ID</code> header so the server can replay what was missed. The server can stop retries by answering 204. Two limits: data flows only from server to browser, and on HTTP/1.1 browsers allow only about six connections per domain, shared across all tabs, so a user with many tabs open can run out. Over HTTP/2 each stream shares one connection, and the limit becomes the negotiated number of streams, commonly 100. Send a comment line every 15 to 30 s so proxies do not close an idle stream.</p>
+      <p>The browser opens one GET with <code>new EventSource(url)</code> and the server answers with <code>Content-Type: text/event-stream</code>, then keeps writing lines such as <code>id: 42</code> and <code>data: {...}</code> as events happen. It is plain HTTP, so it passes through most infrastructure. Reconnection is built in: if the connection drops, the browser waits for the reconnection time (the server can set it with a <code>retry:</code> line, in milliseconds) and reconnects, sending the last ID it saw in a <code>Last-Event-ID</code> header so the server can replay what was missed. Any answer other than a 200 event stream (a 204, a 500, the wrong content type) ends the retries for good, so watch for <code>readyState === EventSource.CLOSED</code> and start again yourself. Two limits: data flows only from server to browser, and on HTTP/1.1 browsers allow only about six connections per domain, shared across all tabs, so a user with many tabs open can run out. Over HTTP/2 each stream shares one connection, and the limit becomes the negotiated number of streams, commonly 100. Send a comment line every 15 to 30 s so proxies do not close an idle stream.</p>
       <h3>WebSockets</h3>
       <p>A WebSocket starts as an HTTP request with an <code>Upgrade</code> header; the server answers <code>101 Switching Protocols</code> and the same TCP connection becomes a two-way channel of small frames with 2 to 14 bytes of overhead each. It is the right tool when the browser also sends often: chat typing indicators, multiplayer games, collaborative editing. You also take on more work. There is no automatic reconnect, no built-in replay, and some corporate proxies block upgrades. Your code must reconnect with <b>exponential backoff plus jitter</b> (1 s, 2 s, 4 s, capped at around 30 s, each randomised) so that a server restart is not followed by every client reconnecting in the same second. After reconnecting, the client sends the last event ID it saw and the server replays the gap. Add heartbeats (ping frames or app-level messages) to detect a dead connection, because a socket can look open long after the network has gone.</p>
       <h3>Choosing</h3>
-      <ul><li>Updates every minute or less often: short polling, perhaps paused while the tab is hidden.</li><li>Server-to-browser feeds such as notifications, prices or progress: SSE first, because it is plain HTTP and reconnects by itself.</li><li>Frequent messages in both directions: WebSocket.</li><li>Need it to work everywhere: long polling as a fallback, which is what libraries like Socket.IO do.</li></ul>
+      <ul><li>Updates every minute or less often: short polling, perhaps paused while the tab is hidden.</li><li>Server-to-browser feeds such as notifications, prices or progress: SSE first, because it is plain HTTP and reconnects by itself.</li><li>Frequent messages in both directions: WebSocket.</li><li>Need it to work everywhere: use long polling where WebSockets are blocked. Socket.IO starts with long polling and upgrades to a WebSocket when it can.</li></ul>
       <p>At scale, every open connection is held by some server. Put a pub/sub layer (Redis, Kafka, a managed service) behind the connection servers so an event reaches whichever server holds each user's connection, and make the load balancer support long-lived connections.</p>
       <p class="key">Pick by direction and frequency: polling for rare updates, SSE for a one-way stream, WebSockets for chatty two-way traffic. Whatever you pick, design the reconnect: backoff with jitter, and resume from the last event ID.</p>`,
-    table: { title: 'The four methods compared', head: ['Method', 'Direction', 'Typical delay', 'Cost per event', 'Reconnect'], mono: false, rows: [['Short polling', 'browser asks', 'up to one interval', 'a full request, often empty', 'next poll'], ['Long polling', 'browser asks, server waits', 'about one trip', 'a full request and response', 'your code'], ['Server-sent events', 'server to browser', 'about one trip', 'a few bytes of framing', 'built in, with Last-Event-ID'], ['WebSocket', 'both ways', 'about one trip', '2 to 14 bytes per frame', 'your code, with backoff']] },
+    table: { title: 'The four methods compared', head: ['Method', 'Direction', 'Typical delay', 'Cost per event', 'Reconnect'], mono: false, rows: [['Short polling', 'browser asks', 'up to one interval', 'a full request, often empty', 'next poll'], ['Long polling', 'browser asks, server waits', 'about one trip', 'a full request and response', 'your code'], ['Server-sent events', 'server to browser', 'about one trip', 'a few bytes of framing', 'built in for lost connections, with Last-Event-ID'], ['WebSocket', 'both ways', 'about one trip', '2 to 14 bytes per frame', 'your code, with backoff']] },
     practice: { title: 'Questions to answer out loud', items: ['Design live score updates for a sports page with a million viewers. Which method and why?', 'A chat app reconnects after the laptop wakes from sleep. How does it fetch the messages it missed without duplicates?', 'Why add jitter to reconnect backoff? What happens without it after a server deploy?', 'Your users open many tabs and SSE stops working on HTTP/1.1. What is going on and how do you fix it?'] },
     code: {
       title: 'An event stream with built-in resume, and a WebSocket with backoff', src: `
@@ -788,20 +796,16 @@ let timer;
 
 function onInput(query, render) {
   clearTimeout(timer);
+  controller?.abort();                  // the text changed, so an answer still on its way is out of date
   const q = query.trim().toLowerCase();
-  if (q.length < 2) {                   // minimum length
-    controller?.abort();
-    render([]);
-    return;
-  }
+  if (q.length < 2) { render([]); return; }         // minimum length
   timer = setTimeout(() => load(q, render), 250);   // debounce
 }
 
 async function load(q, render) {
   const hit = cache.get(q);
-  if (hit) { controller?.abort(); render(hit); return; }
+  if (hit) { render(hit); return; }
 
-  controller?.abort();                  // cancel the previous request
   controller = new AbortController();
   try {
     const res = await fetch('/api/suggest?q=' + encodeURIComponent(q), { signal: controller.signal });

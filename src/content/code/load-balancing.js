@@ -14,6 +14,7 @@ class Balancer {
 
   twoChoices() {
     const pool = [...this.healthy];
+    if (pool.length < 2) return pool[0] ?? null;        // nothing to compare
     const i = Math.floor(Math.random() * pool.length);
     let j = Math.floor(Math.random() * (pool.length - 1));
     if (j >= i) j++;                                    // two different servers

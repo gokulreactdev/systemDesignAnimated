@@ -24,7 +24,7 @@ export const GUESS_SD = {
   cdn: {
     step: 3, q: 'A file from the Sydney edge takes 12 ms. How long will it take with the CDN off?',
     options: ['About 25 ms', 'About 100 ms', 'About 220 ms'], a: 2,
-    why: 'Virginia is about 105 ms away, and the request has to go there and back. No server can beat that distance.'
+    why: 'Virginia is about 105 ms away, and the request has to go there and back. A faster server would not help: the time goes to distance.'
   },
   replication: {
     step: 2, q: 'The primary says "ok" to a write and crashes before it is copied. What happens to that write?',

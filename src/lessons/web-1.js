@@ -733,19 +733,32 @@ new PerformanceObserver(list => {
   for (const e of list.getEntries()) if (!e.hadRecentInput) shifted += e.value;
 }).observe({ type: 'layout-shift', buffered: true });
 
-// Answer the click in the next frame, then do the heavy work in small pieces.
+// Show a response first, then do the heavy work in small pieces.
+const afterNextPaint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 const yieldToMain = () =>
   globalThis.scheduler?.yield ? scheduler.yield() : new Promise(r => setTimeout(r, 0));
 
 button.addEventListener('click', async () => {
   showSpinner();                    // cheap visible feedback
-  await yieldToMain();              // let the browser paint it
+  await afterNextPaint();           // the spinner is on screen before the work starts
+  const parts = [];
   for (const chunk of chunksOf(rows, 500)) {
-    sortChunk(chunk);
+    parts.push(chunk.sort(byPrice));
     await yieldToMain();            // input can be handled between chunks
   }
-  renderTable(rows);
-});` }
+  while (parts.length > 1) {        // join the sorted pieces, two at a time
+    parts.push(merge(parts.shift(), parts.shift(), byPrice));
+    await yieldToMain();
+  }
+  renderTable(parts[0] ?? []);
+});
+
+function merge(a, b, compare) {
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) out.push(compare(a[i], b[j]) <= 0 ? a[i++] : b[j++]);
+  return out.concat(a.slice(i), b.slice(j));
+}` }
   }));
 
   /* =====================================================================

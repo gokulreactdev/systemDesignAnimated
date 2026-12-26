@@ -538,7 +538,7 @@ class ItemRepository(private val dao: ItemDao, private val api: ItemApi) {
       <li><b>Ask the user.</b> Right for documents and notes, where losing a paragraph is unacceptable. Keep both versions and show them.</li>
       <li><b>CRDTs</b> (conflict-free replicated data types) are counters, sets, maps and text sequences designed so that replicas merge in any order to the same result. Libraries such as Automerge and Yjs power collaborative editors. The price is extra metadata and harder schema changes.</li></ul>
       <h3>Not everything should be offline</h3>
-      <p>A bank transfer or a seat booking must be confirmed by the server, so make those online-only and say so in the UI. Likes, drafts, notes, to-do items and read receipts are ideal for queued writes. Managed options such as Firestore, Realm or Couchbase Lite handle the queue and sync for you, at the cost of a fixed conflict model.</p>
+      <p>A bank transfer or a seat booking must be confirmed by the server, so make those online-only and say so in the UI. Likes, drafts, notes, to-do items and read receipts are ideal for queued writes. Managed options such as Firestore or Couchbase Lite handle the queue and sync for you, at the cost of a fixed conflict model.</p>
       <p class="key">In an interview, walk through one edit end to end: local transaction, outbox, sync job, server apply with a change ID, acknowledgement, other devices pulling. Then pick a conflict rule for each type of data and say what the user sees when an edit loses.</p>`,
     table: { title: 'Conflict policies', head: ['Policy', 'What survives', 'What can be lost', 'Good for'], mono: false, rows: [
       ['Last write wins', 'the latest whole record', 'the other edit, silently', 'settings, profile fields'],
@@ -566,6 +566,8 @@ actor SyncEngine {
     private let db: LocalStore    // SQLite, Core Data or SwiftData behind a protocol
     private let api: SyncAPI
 
+    private var running: Task<Void, Error>?
+
     init(db: LocalStore, api: SyncAPI) { self.db = db; self.api = api }
 
     // 1. Save locally and queue the change in one transaction
@@ -577,8 +579,19 @@ actor SyncEngine {
         }
     }
 
-    // 2. When online: push the outbox, then pull what changed elsewhere
+    // 2. When online: push the outbox, then pull what changed elsewhere.
+    //    An actor lets other calls in at every await, so a second sync() joins the one already running.
     func sync() async throws {
+        if let running { return try await running.value }
+        let task = Task {
+            defer { running = nil }
+            try await syncOnce()
+        }
+        running = task
+        try await task.value
+    }
+
+    private func syncOnce() async throws {
         let pending = try await db.outbox(limit: 100)
         if !pending.isEmpty {
             let result = try await api.push(pending)        // server resolves conflicts
@@ -623,7 +636,7 @@ actor SyncEngine {
           C('retry', 'Retries with backoff', true) + C('jit', 'Jitter', true) + C('idem', 'Idempotency keys', true) + C('batch', 'Batch analytics', true) + C('cache', 'Image cache', true) + B('pay', 'Pay now', true), change);
         function change(k, v) {
           if (k === 'q') { q = v; crowdHist = []; api.say({ wifi: 'Wi-Fi: short round trips, little loss, and a radio that sleeps almost at once.', lte: '4G: fine most of the time, but every transfer keeps the radio at high power for seconds afterwards.', g3: 'Slow 3G: long round trips, more loss, and slow server replies that hit the timeout. Retries start to matter.', flap: 'Flapping: the signal drops out for about 3 seconds in every 7, like a train going through tunnels.' }[v], v === 'g3' || v === 'flap'); }
-          if (k === 'retry') { retries = v; api.say(v ? 'Retries on: a failed request waits, then tries again, up to 5 more times.' : 'Retries off: every timeout or lost packet is shown to the user as a failure.', !v); }
+          if (k === 'retry') { retries = v; api.say(v ? 'Retries on: a failed request waits, then tries again, up to 5 attempts in total.' : 'Retries off: every timeout or lost packet is shown to the user as a failure.', !v); }
           if (k === 'jit') { jitter = v; api.say(v ? 'Jitter on: each wait is a random time up to the backoff limit, so phones spread out their retries.' : 'Jitter off: every phone waits exactly 0.5, 1, 2, 4 s. After an outage they all retry at the same instant. Choose Flapping to see the spike.', !v); }
           if (k === 'idem') { idem = v; api.say(v ? 'Idempotency keys on: each payment carries one key, reused on every retry, so the server charges it once.' : 'Keys off: if a reply is lost or late, the retry looks like a new payment and the customer is charged twice.', !v); }
           if (k === 'batch') { batching = v; api.say(v ? 'Batching on: analytics wait and ride along with the next request, or go every 15 s. The radio gets to sleep.' : 'Batching off: every analytics event wakes the radio on its own. Watch the radio meter.', !v); }
@@ -695,7 +708,7 @@ actor SyncEngine {
         function fail(r, a) {
           if (r.done || r.att !== a) return;
           if (r.kind === 'evt') { r.done = true; if (!evQ) evOldest = clk.t; evQ += r.n; return; } // events go back to the queue
-          if (retries && r.att < 6) {
+          if (retries && r.att < 5) {
             const cap = Math.min(8000, 500 * 2 ** (r.att - 1)), d = jitter ? Math.random() * cap : cap;
             retryN++;
             if (r.kind === 'pay') payState = `${r.pid} retry in ${(d / 1000).toFixed(1)} s`;
@@ -703,7 +716,7 @@ actor SyncEngine {
             return;
           }
           r.done = true; fails++;
-          if (r.kind === 'pay') { payState = `${r.pid} failed`; api.say(`Payment ${r.pid} failed${retries ? ' after 6 attempts' : ''}. The user sees an error, though the server may have charged it anyway.`, true); }
+          if (r.kind === 'pay') { payState = `${r.pid} failed`; api.say(`Payment ${r.pid} failed${retries ? ' after 5 attempts' : ''}. The user sees an error, though the server may have charged it anyway.`, true); }
         }
         function putMem(id) { const i = mem.indexOf(id); if (i >= 0) mem.splice(i, 1); mem.push(id); if (mem.length > 5) mem.shift(); }
         function show(id, src) { slots.push({ id, src }); if (slots.length > 3) slots.shift(); }
@@ -850,9 +863,9 @@ actor SyncEngine {
       <h3>Timeouts</h3>
       <p>Every request needs a deadline. OkHttp defaults to 10 s for connecting, reading and writing, and has no limit on the whole call unless you set <code>callTimeout</code>. URLSession's <code>timeoutIntervalForRequest</code> defaults to 60 s, and it measures time without new data, not total time. Pick values per call: a payment can wait 20 to 30 s, a typeahead search should give up after 2 to 3 s because the user has already typed more.</p>
       <h3>Retries with exponential backoff and jitter</h3>
-      <p>Retry only failures that may go away: timeouts, dropped connections, 503 and 429 (honouring <code>Retry-After</code>). Never retry 400, 401 or 403. Wait longer after each failure, for example 0.5, 1, 2, 4 s up to a cap, and stop after 3 to 5 attempts. Add <b>jitter</b>: wait a random time between zero and the limit. Without it, every phone that failed in the same outage retries in the same instant, and the recovering server takes a wave of traffic. Retry at one layer only. If the HTTP client, the repository and the sync job each retry 3 times, one failure turns into 27 requests. When the phone knows it has no network, wait for connectivity instead of burning attempts: WorkManager network constraints on Android, <code>waitsForConnectivity</code> on iOS.</p>
+      <p>Retry only failures that may go away: timeouts, dropped connections, 503 and 429 (honouring <code>Retry-After</code>). Never retry 400, 401 or 403. Wait longer after each failure, for example 0.5, 1, 2, 4 s up to a cap, and stop after 3 to 5 attempts. Add <b>jitter</b>: wait a random time between zero and the limit. Without it, every phone that failed in the same outage retries in the same instant, and the recovering server takes a wave of traffic. Retry at one layer only. If the HTTP client, the repository and the sync job each make 3 attempts, one failure turns into 27 requests. When the phone knows it has no network, wait for connectivity instead of burning attempts: WorkManager network constraints on Android, <code>waitsForConnectivity</code> on iOS.</p>
       <h3>Idempotency keys</h3>
-      <p>A timeout does not mean the request failed. The server may have charged the card and the reply got lost. If the client retries a plain POST, the customer pays twice. The fix: the client creates a random key (a UUID) once per operation, not per attempt, and sends it in an <code>Idempotency-Key</code> header. The server stores the key with the result and replays the stored answer for any repeat. Stripe, for example, keeps keys for at least 24 hours. Save the key with the pending order on the device, so a retry after the app restarts reuses it. GET, PUT and DELETE are idempotent by design; POST needs the key.</p>
+      <p>A timeout does not mean the request failed. The server may have charged the card and the reply got lost. If the client retries a plain POST, the customer pays twice. The fix: the client creates a random key (a UUID) once per operation, not per attempt, and sends it in an <code>Idempotency-Key</code> header. The server stores the key with the result and replays the stored answer for any repeat. Stripe's v1 API, for example, keeps keys for at least 24 hours. Save the key with the pending order on the device, so a retry after the app restarts reuses it. GET, PUT and DELETE are idempotent by design; POST needs the key.</p>
       <h3>Batching and the radio</h3>
       <p>A cellular radio does not switch off when a transfer ends. It stays at high power for a "tail" of several seconds in case more data comes. Android's documentation describes a typical 3G radio that stays at full power for about 5 s and then at low power for about 12 s after every transfer, and LTE measurements put the tail around 10 s. So an app that sends one tiny analytics ping every 20 seconds keeps the radio busy most of the time. Batch non-urgent traffic, send it together with requests you make anyway, prefetch what the user will probably need in one burst, and defer big uploads to Wi-Fi and charging (WorkManager constraints, or a discretionary background <code>URLSession</code> on iOS). Respect Low Data Mode and Data Saver.</p>
       <h3>Image caching</h3>
@@ -862,7 +875,7 @@ actor SyncEngine {
       ['OkHttp connect, read and write timeouts', '10 s each; no whole-call limit by default'],
       ['URLSession request timeout', '60 s without new data'],
       ['Retry attempts', '3 to 5, with capped exponential backoff and full jitter'],
-      ['Idempotency key lifetime', 'at least 24 h (Stripe keeps keys 24 h)'],
+      ['Idempotency key lifetime', 'at least 24 h (as in Stripe\'s v1 API)'],
       ['Cellular radio tail after a transfer', 'about 10 s on LTE'],
       ['Memory image cache', 'about 1/8 of the app memory limit'],
       ['Disk image cache', '50 to 250 MB']] },

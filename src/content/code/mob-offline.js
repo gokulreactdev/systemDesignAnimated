@@ -24,7 +24,7 @@ class SyncEngine {
   }
 
   // 2. When online: push the outbox, then pull what changed elsewhere.
-  //    Only one sync runs at a time (the Swift version gets that from an actor).
+  //    Only one sync runs at a time: a second call joins the one already running.
   sync() {
     this.#running ??= this.#syncOnce().finally(() => { this.#running = null; });
     return this.#running;

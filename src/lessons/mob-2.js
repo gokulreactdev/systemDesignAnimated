@@ -15,7 +15,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
   add(sim3d({
     id: 'mob-push', track: 'mob', title: 'Push notifications and background work',
     tags: 'apns fcm push notification device token silent push data message collapse key ttl doze background throttling',
-    blurb: 'Register for a device token, send through APNs or FCM, and see what the OS does with each push in each app state.',
+    blurb: 'Register the phone, send through APNs or FCM, and see what the OS does with each push in each app state.',
     viz: {
       kind: 'sim', height: 440, alt: 'A server sending push messages through a platform push service to a phone',
       intro: 'The app registers with the push service, gets a device token and uploads it to your server. Then the server sends a push every 3 seconds. Change the device state and the push type.',
@@ -45,9 +45,9 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
           net.send(PH, PS, { dur: 650, cls: 'pk-r', label: 'register', done: () => {
             if (!installed) { registering = false; return; }
             tokGen = gen; token = hex(4) + '..' + hex(2);
-            net.send(PS, PH, { dur: 650, cls: 'pk', label: 'token', done: () => {
+            net.send(PS, PH, { dur: 650, cls: 'pk', label: plat === 'ios' ? 'token' : 'ID', done: () => {
               if (!installed) { registering = false; return; }
-              net.send(PH, SV, { dur: 900, cls: 'pk-r', label: 'token ' + token, done: () => {
+              net.send(PH, SV, { dur: 900, cls: 'pk-r', label: (plat === 'ios' ? 'token ' : 'ID ') + token, done: () => {
                 registering = false;
                 if (installed && tokGen === gen) { serverTok = gen; acc = 2400; }
               } });
@@ -56,7 +56,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
         }
         function sendOne() {
           if (!serverTok) return false;
-          const m = { id: ++mid, type: ptype, ck: useCk ? 'score' : null, t0: clk.t, tok: serverTok };
+          const m = { id: ++mid, type: ptype, ck: useCk ? 'score' : plat === 'android' && ptype === 'alert' ? 'app' : null, t0: clk.t, tok: serverTok };
           if (useCk) { score[Math.random() < .5 ? 0 : 1]++; m.txt = `Score ${score[0]}-${score[1]}`; } else m.txt = 'Message ' + m.id;
           sent++;
           net.send(SV, PS, { dur: 650, cls: 'pk-g', label: '#' + m.id, done: () => atService(m) });
@@ -93,7 +93,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
           return true;
         }
         function show(m, kind, txt, sub) {
-          tray = tray.filter(x => !(m.ck && x.ck === m.ck && kind !== 'bad'));
+          tray = tray.filter(x => !(plat === 'ios' && m.ck && x.ck === m.ck && kind !== 'bad')); // apns-collapse-id also replaces the alert on screen
           tray.unshift({ k: m.id, kind, txt, sub, ck: kind === 'bad' ? null : m.ck });
           if (tray.length > 4) tray.length = 4;
         }
@@ -118,20 +118,20 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
           S('ptype', 'Push type', [['alert', 'Visible alert, high priority'], ['silent', 'Silent / data, normal priority']], 'alert') +
           C('ck', 'Collapse key "score"', true) + C('auto', 'Server sends every 3 s', true) + B('burst', 'Burst of 10', true) + B('uninst', 'Uninstall / reinstall'), change);
         function change(k, v) {
-          if (k === 'plat') { plat = v; reset(); api.say(v === 'ios' ? 'iOS: the app gets a device token from APNs and your server talks to APNs over HTTP/2.' : 'Android: the app gets a registration token from FCM, which delivers through Google Play services.'); }
+          if (k === 'plat') { plat = v; reset(); api.say(v === 'ios' ? 'iOS: the app gets a device token from APNs and your server talks to APNs over HTTP/2.' : 'Android: the app gets an installation ID from FCM, which delivers through Google Play services. Older apps still use a registration token, now deprecated.'); }
           if (k === 'dev') {
             dev = v;
             api.say({
               fg: 'App in foreground: every push reaches your code at once. The OS does not show a banner by itself; your app decides whether to show one.',
               bg: plat === 'ios' ? 'In the background iOS shows visible alerts itself. Silent pushes wake the app for a few seconds but are rationed: here two at a time, refilled slowly. The rest wait at APNs.' : 'In the background Android puts notification messages in the tray. Data messages wake your app briefly; longer work should go to WorkManager.',
               doze: 'The phone is idle and saving power. High priority visible alerts still arrive at once. Silent and normal priority pushes wait for a maintenance window (every 12 s here) and collapse while they wait.',
-              off: `No connection. The push service holds messages until their time to live runs out (30 s here). ${plat === 'ios' ? 'APNs keeps just one per app.' : 'FCM keeps up to 100 per device, or 4 collapse keys.'} With a collapse key only the newest copy survives.`,
+              off: `No connection. The push service holds messages until their time to live runs out (30 s here). ${plat === 'ios' ? 'APNs keeps just one per app, the newest.' : 'FCM always collapses waiting notification messages. Data messages wait one by one, up to 100, unless they share a collapse key.'}`,
               quit: plat === 'ios' ? 'The user swiped the app away. Visible alerts still show, but silent pushes no longer launch the app.' : 'The app was force-stopped in settings. Android delivers nothing to it until the user opens it again.'
             }[v], v === 'off' || v === 'quit');
             if (v === 'fg') launch();
           }
           if (k === 'ptype') { ptype = v; api.say(v === 'alert' ? 'Visible alert, high priority (apns-priority 10 / FCM high): for something the user should see now. The OS can show it without running your code.' : 'Silent push (content-available, apns-priority 5) or FCM data message: shows nothing, wakes your code to sync. The OS treats it as a hint and may delay or skip it.'); }
-          if (k === 'ck') { useCk = v; api.say(v ? 'Collapse key on: a newer message with the same key replaces an older one that is still waiting. Right for scores and counts.' : 'No collapse key: every message stands alone. Right for chat messages, but they pile up while the phone is unreachable.'); }
+          if (k === 'ck') { useCk = v; api.say(plat === 'android' && ptype === 'alert' ? 'FCM ignores the collapse key for notification messages: they always collapse while they wait. Switch to Silent / data to see the key at work.' : v ? 'Collapse key on: a newer message with the same key replaces an older one that is still waiting. Right for scores and counts.' : plat === 'ios' ? 'No collapse key: every push stands alone, right for chat. For an offline phone, APNs still keeps only the newest one.' : 'No collapse key: every data message stands alone. Right for chat messages, but they pile up while the phone is unreachable.'); }
           if (k === 'auto') auto = v;
           if (k === 'burst') {
             if (!serverTok) { api.say('The server has no valid token for this device, so there is nobody to send to.', true); return; }
@@ -255,7 +255,7 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
               : dev === 'off' ? 'Messages wait at the push service until the phone reconnects or they expire.'
                 : dev === 'quit' ? (plat === 'ios' ? 'Visible alerts still show. Silent pushes are dropped.' : 'Nothing reaches a stopped app.')
                   : ptype === 'silent' && dev !== 'fg' ? 'Silent pushes are rationed by the OS. Do not build features that need every one to arrive.'
-                    : 'A 200 from the push service means accepted, not delivered. Neither service tells your server about delivery.';
+                    : 'A 200 from the push service means accepted, not delivered. Neither service sends your server a receipt for each push.';
             return `<div class="kpis">${kpi('Sent', sent)}${kpi('Delivered', delivered, delivered ? 'good' : '')}${kpi('Collapsed', collapsed)}${kpi('Dropped', dropped, dropped ? 'bad' : '')}${kpi('Tokens removed', removed)}${opened ? kpi('Opened', opened, 'good') : ''}${kpi('Held now', store.length)}</div>
               <h3>Outcome of sent pushes</h3>${meter('Delivered', sent ? delivered / sent : 0, delivered)}${meter('Collapsed', sent ? collapsed / sent : 0, collapsed)}${meter('Dropped', sent ? dropped / sent : 0, dropped, true)}
               ${plat === 'ios' ? meter('Silent budget', budget / BUDGET, budget + ' of ' + BUDGET) : ''}
@@ -266,41 +266,44 @@ import { Clock, Net, nodeW, mapper, T, box, line, kpi, meter, spark, nw3, map3, 
     },
     body: `<h2>How a push gets to a phone</h2>
       <p>Your server cannot open a connection to a phone. Phones sleep, switch networks and sit behind carrier NAT. So each platform runs one shared push service that keeps a single, battery-friendly connection open to every device: <b>APNs</b> (Apple Push Notification service) on iOS and <b>FCM</b> (Firebase Cloud Messaging) on Android. Every app on the phone shares that one connection.</p>
-      <ol><li>The app asks the OS to register for pushes. The OS talks to the push service and hands the app a <b>device token</b> (FCM calls it a registration token).</li><li>The app uploads the token to your server, together with the user ID, platform and app version.</li><li>To notify, your server sends an authenticated request to APNs or FCM that names the token. The service answers at once: accepted or rejected.</li><li>The service delivers when it can. The OS then decides: show it, wake your app, hold it, or drop it.</li></ol>
-      <p>Accepted is not delivered. Neither service sends your server a delivery receipt. If you need to know a push was received or opened, the app has to report that back itself.</p>
+      <ol><li>The app asks the OS to register for pushes. The OS talks to the push service and hands the app an address for this one install: a <b>device token</b> from APNs, or a <b>Firebase installation ID</b> (FID) from FCM. Older Android apps still use an FCM registration token, which Google has deprecated. Below, "token" means any of these.</li><li>The app uploads the token to your server, together with the user ID, platform and app version.</li><li>To notify, your server sends an authenticated request to APNs or FCM that names the token. The service answers at once: accepted or rejected.</li><li>The service delivers when it can. The OS then decides: show it, wake your app, hold it, or drop it.</li></ol>
+      <p>Accepted is not delivered. Neither service sends your server a receipt for each push; the most you get is FCM's delivery export and Apple's totals. If you need to know a push was received or opened, the app has to report that back itself.</p>
       <h3>Visible pushes and silent pushes</h3>
       <p>A <b>visible</b> push (an APNs alert, or an FCM notification message) carries a title and body that the OS can show without running your code. A <b>silent</b> push (APNs <code>content-available</code> with push type <code>background</code>, or an FCM data-only message) shows nothing and wakes your app for a short time to sync. Payloads are small, about 4 KB on both platforms, so send an ID and let the app fetch the rest.</p>
       <p>Silent pushes are hints, not commands. Apple requires priority 5 for background pushes and advises against sending more than two or three an hour; the system may delay or skip them. On Android, normal priority messages wait while the phone is in Doze, and FCM can downgrade high priority messages that never lead to a visible notification. If the user force-quits an iOS app, silent pushes stop until they open it again. A force-stopped Android app receives nothing at all.</p>
       <h3>Priority, collapse keys and time to live</h3>
-      <ul><li><b>Priority:</b> high (APNs 10, FCM high) is for things the user should see now, like a chat message or a driver arriving. Normal priority lets the OS batch delivery to save battery.</li><li><b>Collapse key:</b> <code>apns-collapse-id</code> on iOS, <code>collapse_key</code> on FCM. A newer message with the same key replaces an older one that is still waiting, and on iOS replaces the notification on screen too. Use it for state (a score, an unread count), not for events the user must see one by one. FCM keeps at most four different collapse keys per device at a time.</li><li><b>Time to live:</b> how long the service keeps trying. FCM allows up to 28 days; APNs takes an expiration time. "Your driver is here" is useless after five minutes, so give it a short TTL.</li><li><b>Offline phones:</b> APNs stores only one pending notification per app. FCM stores up to 100 non-collapsible messages, then drops them all and tells the app to do a full sync.</li></ul>
+      <ul><li><b>Priority:</b> high (APNs 10, FCM high) is for things the user should see now, like a chat message or a driver arriving. Normal priority lets the OS batch delivery to save battery.</li><li><b>Collapse key:</b> <code>apns-collapse-id</code> on iOS, <code>collapse_key</code> on FCM. A newer message with the same key replaces an older one that is still waiting, and on iOS replaces the notification on screen too. FCM uses the key for data messages only: notification messages always collapse and ignore it. Use it for state (a score, an unread count), not for events the user must see one by one. FCM keeps at most four different collapse keys per device at a time.</li><li><b>Time to live:</b> how long the service keeps trying. FCM allows up to 28 days; APNs takes an expiration time. "Your driver is here" is useless after five minutes, so give it a short TTL.</li><li><b>Offline phones:</b> APNs stores only one pending notification per app. FCM stores up to 100 non-collapsible messages, then drops them all and tells the app to do a full sync.</li></ul>
       <h3>Tokens go stale</h3>
-      <p>Tokens change when the app is reinstalled or restored to a new phone, and the service can rotate them. Upload the token on every launch on iOS and in <code>onNewToken</code> on Android. Store one row per device with a last-seen time, and delete a token as soon as the service says it is dead: HTTP 410 <code>Unregistered</code> from APNs, <code>UNREGISTERED</code> (404) from FCM. Firebase treats an Android token as expired after 270 days without a connection.</p>
+      <p>Tokens change when the app is reinstalled or restored to a new phone, and the service can rotate them. Upload the token on every launch on iOS and in <code>onRegistered</code> on Android (<code>onNewToken</code> in older apps). Store one row per device with a last-seen time, and delete a token as soon as the service says it is dead: HTTP 410 <code>Unregistered</code> from APNs, <code>UNREGISTERED</code> (404) from FCM. Firebase treats an Android registration as expired after 270 days of inactivity.</p>
       <h3>Designing it in an interview</h3>
       <p>Put a <b>notification service</b> between product services and the push providers. It looks up a user's devices, applies preferences, quiet hours and rate limits, renders the text in the user's language, and fans out through a queue to provider-specific workers that retry with backoff. Keep an inbox in your own database as the source of truth so the app can show what it missed when it next opens. Mention permission: iOS, and Android 13 and later, ask the user before showing notifications, and many say no, so the product must still work without push.</p>
       <p class="key">Treat push as a best-effort doorbell. It tells the app that something changed; the app then syncs from your server, which holds the real state.</p>`,
-    table: { title: 'APNs and FCM side by side', head: ['', 'APNs (iOS)', 'FCM (Android)'], rows: [['Address', 'device token', 'registration token'], ['Max payload', '4 KB (5 KB for VoIP)', '4 KB'], ['Urgent', 'apns-priority 10', 'priority high'], ['Battery friendly', 'apns-priority 5 (required for background)', 'priority normal (default)'], ['Silent / data', 'content-available: 1, push type background', 'data-only message'], ['Replace an older one', 'apns-collapse-id (up to 64 bytes)', 'collapse_key (4 keys stored per device)'], ['Expiry', 'apns-expiration (a timestamp)', 'ttl, up to 28 days'], ['Dead token', '410 Unregistered', '404 UNREGISTERED']] },
+    table: { title: 'APNs and FCM side by side', head: ['', 'APNs (iOS)', 'FCM (Android)'], mono: false, rows: [['Address', 'device token', 'installation ID (older apps: registration token)'], ['Max payload', '4 KB (5 KB for VoIP)', '4 KB'], ['Urgent', 'apns-priority 10', 'priority high'], ['Battery friendly', 'apns-priority 5 (required for background)', 'priority normal (default)'], ['Silent / data', 'content-available: 1, push type background', 'data-only message'], ['Replace an older one', 'apns-collapse-id (up to 64 bytes)', 'collapse_key, data messages only (4 keys per device)'], ['Expiry', 'apns-expiration (a timestamp)', 'ttl, up to 28 days'], ['Dead token', '410 Unregistered', '404 UNREGISTERED']] },
     practice: { title: 'Questions to answer out loud', items: ['Design the notification system for a chat app with 50 million users. How do you fan a message out to a group of 1,000 members, each with several devices?', 'A user says they never got the "order shipped" push. Walk through every place it could have been lost and what you would log to find out.', 'When would you send a silent push instead of a visible one, and why can a feature not depend on it arriving?', 'How do you keep device tokens accurate when users reinstall, switch phones or log out?'] },
     code: {
       title: 'Sending one push to both platforms (Firebase Admin SDK)', lang: 'js', src: `
 import { getMessaging } from "firebase-admin/messaging";
 
 async function sendScore(userId, text) {
-  const tokens = await db.tokensFor(userId);      // one row per device
-  for (const t of tokens) {
+  const devices = await db.devicesFor(userId);    // one row per device
+  for (const d of devices) {
     try {
       await getMessaging().send({
-        token: t.value,
-        notification: { title: "Match update", body: text },
-        data: { matchId: "m42" },                 // the app fetches details itself
+        fid: d.installationId,                    // older app versions: token: d.token
+        // Android: a data message, which the app turns into a notification.
+        // FCM ignores collapseKey on messages that have a notification part.
+        data: { matchId: "m42", title: "Match update", body: text },
         android: { collapseKey: "score", priority: "high", ttl: 10 * 60 * 1000 },
+        // iOS: a visible alert, shown by the system
         apns: {
           headers: { "apns-collapse-id": "score", "apns-priority": "10" },
+          payload: { aps: { alert: { title: "Match update", body: text } } },
         },
       });
     } catch (e) {
-      // App removed or token rotated: stop sending to this device
+      // App removed or registration expired: stop sending to this device
       if (e.code === "messaging/registration-token-not-registered") {
-        await db.deleteToken(t.value);
+        await db.deleteDevice(d.id);
       }
     }
   }

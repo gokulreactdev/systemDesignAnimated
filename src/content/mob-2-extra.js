@@ -4,9 +4,9 @@ export default {
     tldr: 'Your server never talks to the phone directly. It hands each push to Apple (APNs) or Google (FCM), and the phone OS decides whether to show it, wake your app, hold it or drop it.',
     analogy: 'It is like sending a letter through the post office. You know the post office accepted it, but not when it arrived, and the household may only keep the latest newspaper, not every copy.',
     ideas: [
-      { t: 'Device tokens', d: 'The app registers with the push service and gets a token, a kind of address. It uploads the token to your server, which uses it to target that one install.' },
+      { t: 'Device tokens', d: 'The app registers with the push service and gets a token, a kind of address (Firebase now uses an installation ID). It uploads the token to your server, which uses it to target that one install.' },
       { t: 'Visible vs silent', d: 'A visible push shows text without running your code. A silent or data push shows nothing and wakes your app briefly to sync, if the OS allows it.' },
-      { t: 'Collapse keys', d: 'Messages with the same collapse key replace each other while they wait. Good for a score or an unread count, wrong for chat messages.' },
+      { t: 'Collapse keys', d: 'Messages with the same collapse key replace each other while they wait. On Android it works for data messages only. Good for a score or an unread count, wrong for chat messages.' },
       { t: 'Best effort only', d: 'Doze, power saving, throttling, force-quit, time to live and dead tokens can all stop a push. The app must sync from your server anyway.' }
     ],
     read: [
@@ -41,7 +41,7 @@ export default {
       'Using silent pushes for anything that must happen on time. The OS treats them as hints and may delay or skip them.'
     ],
     quiz: [
-      { q: 'What does a 200 reply from APNs or FCM tell your server?', options: ['The user read the notification', 'The push service accepted the message', 'The phone displayed it', 'The app ran its handler'], a: 1, why: 'It only means accepted. Neither service reports delivery back to your server.' },
+      { q: 'What does a 200 reply from APNs or FCM tell your server?', options: ['The user read the notification', 'The push service accepted the message', 'The phone displayed it', 'The app ran its handler'], a: 1, why: 'It only means accepted. Neither service sends your server a receipt for each push.' },
       { q: 'Ten score updates share one collapse key while the phone is offline. What does the user get when it reconnects?', options: ['All ten', 'None of them', 'The first one', 'Only the newest one'], a: 3, why: 'Each newer message with the same key replaces the older one still waiting, so only the latest is delivered.' },
       { q: 'Which push is most likely to be delayed or skipped by the OS?', options: ['A silent background push', 'A visible high priority alert', 'A push to a phone in the foreground', 'A push with a short title'], a: 0, why: 'Silent pushes are rationed to save battery, especially in the background or while the phone is idle.' },
       { q: 'What should the server do when a send returns Unregistered?', options: ['Retry every minute', 'Send by email instead', 'Delete that token', 'Ask the push service for a new token'], a: 2, why: 'The token will never work again, usually because the app was removed. Delete it and wait for the app to upload a new one.' }

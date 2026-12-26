@@ -220,7 +220,7 @@ scene(W, DD) {
       }
     },
     body: `<h2>One address, many servers</h2>
-      <p>A load balancer accepts every request and forwards it to one of several identical servers. It lets you add capacity by adding machines (horizontal scaling) and hides failures: when a health check fails, the server leaves the pool and users never notice.</p>
+      <p>A load balancer accepts every request and forwards it to one of several identical servers. It lets you add capacity by adding machines (horizontal scaling) and limits the damage of a failure: when a health check fails, the server leaves the pool and new requests go elsewhere. Requests already on that server can still fail unless something sends them again.</p>
       <h3>Choosing a server</h3>
       <ul><li><b>Round robin</b> is simple and fair when servers and requests are uniform. One slow server still gets its full share, and its queue grows.</li><li><b>Least connections</b> adapts to slow servers and long requests automatically.</li><li><b>Weighted</b> versions give bigger machines more traffic.</li><li><b>Hashing</b> (by IP, user or URL) keeps a user on one server. Useful for local caches, but a server leaving reshuffles many users; consistent hashing limits that.</li><li><b>Power of two choices:</b> pick two servers at random and use the less busy one. Nearly as good as least connections with almost no shared state.</li></ul>
       <h3>Layer 4 vs layer 7</h3>
@@ -241,7 +241,10 @@ class Balancer:
         return min(self.healthy, key=lambda s: self.active[s])
 
     def two_choices(self):
-        a, b = random.sample(sorted(self.healthy), 2)
+        pool = sorted(self.healthy)
+        if len(pool) < 2:
+            return pool[0] if pool else None     # nothing to compare
+        a, b = random.sample(pool, 2)
         return a if self.active[a] <= self.active[b] else b
 
     def start(self, server):
@@ -364,14 +367,14 @@ scene(W, DD) {
         };
       }
     },
-    body: `<h2>Memory is a hundred times faster than the database</h2>
+    body: `<h2>Keep the answers you need often close by</h2>
       <p>A cache holds a copy of data that is expensive to fetch or compute. Real traffic is lopsided: a small set of keys gets most requests, so even a small cache can serve most reads. Switch the traffic to "all keys equally likely" and the hit ratio collapses to roughly slots ÷ keys.</p>
       <h3>How reads and writes flow</h3>
       <ul><li><b>Cache-aside</b> (shown): the app checks the cache, falls back to the database, then fills the cache. Simple and the most common.</li><li><b>Read-through:</b> the cache library itself loads from the database on a miss.</li><li><b>Write-through:</b> every write goes to cache and database together. Reads are fresh, writes are slower.</li><li><b>Write-back:</b> write to the cache, flush to the database later. Fast, but a crash can lose data.</li><li><b>Write-around:</b> writes skip the cache; good when written data is rarely read soon.</li></ul>
       <h3>Choosing what to throw out</h3>
       <p><b>LRU</b> evicts what hasn't been touched for longest and suits most workloads. <b>LFU</b> protects long-term favourites but adapts slowly when popularity shifts. <b>FIFO</b> ignores usage entirely. Most systems also set a <b>TTL</b> so stale entries expire.</p>
       <p class="key">The two hard problems: invalidation (delete or update the cached copy when the source changes) and stampedes (a hot key expires and thousands of requests hit the database at once; fix with a lock, request coalescing, or refreshing early).</p>`,
-    table: { title: 'Where caches live', head: ['Layer', 'Example', 'Typical hit time'], mono: false, rows: [['Browser', 'HTTP cache, Cache-Control headers', '0 ms'], ['CDN edge', 'images, scripts, video', '5–20 ms'], ['App memory', 'in-process LRU map', 'microseconds'], ['Distributed cache', 'Redis, Memcached', '< 1 ms'], ['Database', 'buffer pool, query cache', '1 ms']] },
+    table: { title: 'Where caches live', head: ['Layer', 'Example', 'Typical hit time'], mono: false, rows: [['Browser', 'HTTP cache, Cache-Control headers', '0 ms'], ['CDN edge', 'images, scripts, video', '5–20 ms'], ['App memory', 'in-process LRU map', 'microseconds'], ['Distributed cache', 'Redis, Memcached', '< 1 ms'], ['Database', 'buffer pool (its own memory)', '1 ms or more']] },
     practice: { title: 'Questions to answer out loud', items: ['LRU Cache (implement get and put in O(1))', 'LFU Cache', 'How do you keep a cache consistent when the database row changes?', 'What is a cache stampede and how do you prevent one?', 'Why can a hot key overload a single cache node, and what can you do about it?'] },
     code: {
       title: 'LRU cache in O(1)', src: `
@@ -638,7 +641,7 @@ scene(W, DD) {
       <h3>Synchronous or asynchronous</h3>
       <ul><li><b>Asynchronous:</b> acknowledge after the primary writes; copy later. Fast, but replicas lag behind, and a crash loses whatever hadn't been copied. Most setups default to this.</li><li><b>Synchronous:</b> acknowledge only after replicas confirm. Nothing acknowledged is ever lost, but every write waits for the slowest replica, and one dead replica can stop writes.</li><li><b>Semi-synchronous:</b> wait for one replica, not all. A common middle ground.</li></ul>
       <h3>Living with lag</h3>
-      <p>Users notice lag as "I posted a comment and it disappeared". Fixes: read your own recent writes from the primary, pin a user to one replica, or wait until a replica reaches a given version.</p>
+      <p>Users notice lag as "I posted a comment and it disappeared". Fixes: read your own recent writes from the primary, or wait until a replica has caught up with your write. Pinning a user to one replica solves a different problem: it stops the page from jumping back in time between two reads.</p>
       <h3>Other topologies</h3>
       <p><b>Multi-leader</b> accepts writes in several regions and must resolve conflicts. <b>Leaderless</b> systems (Dynamo-style stores like Cassandra) write to W of N replicas and read from R; if R + W > N, every read overlaps the latest write.</p>
       <p class="key">Failover sounds simple and isn't: you must detect the crash reliably, pick the most up-to-date replica, and make sure the old primary can't come back thinking it's still in charge (split brain).</p>`,
@@ -805,7 +808,7 @@ scene(W, DD) {
       <h3>Range vs hash partitioning</h3>
       <ul><li><b>By range</b> (A–F on shard 1, G–M on shard 2): range scans are cheap, but popular ranges create hot spots, for example all of today's orders landing on one shard.</li><li><b>By hash:</b> keys spread evenly, but range queries must ask every shard.</li></ul>
       <h3>Why not just hash mod N?</h3>
-      <p>With <code>shard = hash(key) % N</code>, changing N changes the answer for almost every key, so adding one server means moving nearly all the data. Consistent hashing places servers and keys on the same circle; a key belongs to the next server clockwise. Adding a server only steals keys from its neighbour: about 1 / N of them.</p>
+      <p>With <code>shard = hash(key) % N</code>, changing N changes the answer for almost every key, so adding one server means moving nearly all the data. Consistent hashing places servers and keys on the same circle; a key belongs to the next server clockwise. Adding a server to N others only takes keys from the servers next to it on the ring: about 1 in every N + 1.</p>
       <h3>Virtual nodes</h3>
       <p>With one point per server the arcs are uneven, so load is too. Giving each server many points (virtual nodes) evens out the shares, lets bigger machines take more points, and spreads a departing server's keys across all the others instead of dumping them on one neighbour.</p>
       <p class="key">Used by Amazon's Dynamo, Cassandra, Riak, and many CDNs and cache clients. The costs of sharding: cross-shard joins and transactions become hard, and a bad shard key is very expensive to change later.</p>`,
@@ -983,13 +986,12 @@ scene(W, DD) {
       title: 'An idempotent consumer', src: `
 def handle(message, db):
     """Called for every delivery. The same message may arrive twice."""
-    with db.transaction():
-        if db.exists("processed", message.id):
-            return                       # duplicate: already done
-        charge_customer(message.order_id, message.amount)
-        db.insert("processed", message.id)
-    # acknowledge only after the work is safely committed
-    message.ack()
+    if not db.exists("processed", message.id):
+        # We may crash before the next line, or handle two copies at once.
+        # The payment provider charges only once per key, so both are safe.
+        charge_customer(message.order_id, message.amount, idempotency_key=message.id)
+        db.insert_if_absent("processed", message.id)
+    message.ack()                        # work done, now or by an earlier copy
 
 def consume(queue, db):
     while True:
@@ -999,7 +1001,8 @@ def consume(queue, db):
         except Exception:
             if msg.attempts >= 5:
                 queue.send_to_dead_letter(msg)
-            # no ack: the message becomes visible again after 30 s` }
+                msg.ack()                # it lives in the dead-letter queue now
+            # otherwise no ack: the message becomes visible again after 30 s` }
   });
 
   /* =====================================================================
@@ -1128,7 +1131,7 @@ scene(W, DD) {
           stats() {
             const last = ev.filter(e => e.t > clk.t - 5000), a5 = last.filter(e => e.a).length;
             return `<div class="kpis">${kpi('Allowed', ok, 'good')}${kpi('Rejected', no, no ? 'bad' : '')}${kpi('Allowed / s, last 5 s', (a5 / 5).toFixed(1))}${kpi('Limit', lim + '/s')}</div>
-              <p class="note">Timeline: blue marks above the line were allowed, red marks below were rejected. Over a long stretch the allowed rate settles at the limit, whatever the client sends.</p>`;
+              <p class="note">Timeline: blue marks above the line were allowed, red marks below were rejected. Over a long stretch the allowed rate cannot stay above the limit, whatever the client sends.</p>`;
           }
         };
       }
@@ -1293,7 +1296,7 @@ scene(W, DD) {
     body: `<h2>You can't have everything during a partition</h2>
       <p>The CAP theorem says that when a network partition splits a distributed system, each node must choose between <b>consistency</b> (every read sees the latest write, or gets an error) and <b>availability</b> (every request gets a non-error answer). Partitions happen in any real network, so the practical question is which one you give up while it lasts.</p>
       <h3>CP and AP in practice</h3>
-      <ul><li><b>CP</b> systems (ZooKeeper, etcd, a single-primary SQL database, MongoDB with majority writes) refuse requests on the minority side. Right for money, inventory, locks and leader election.</li><li><b>AP</b> systems (Cassandra, DynamoDB by default, DNS, shopping carts) keep answering and reconcile later with last-write-wins, version vectors or merge rules. Right for feeds, likes and caches.</li></ul>
+      <ul><li><b>CP</b> systems (ZooKeeper, etcd, a single-primary SQL database, MongoDB with majority writes) refuse requests on the minority side. Right for money, inventory, locks and leader election.</li><li><b>AP</b> systems (Cassandra, DNS, shopping carts, DynamoDB with its default eventually consistent reads) keep answering and reconcile later with last-write-wins, version vectors or merge rules. Right for feeds, likes and caches.</li></ul>
       <h3>PACELC: the rest of the time</h3>
       <p>Even with no partition, there's a trade-off between <b>latency</b> and <b>consistency</b>: waiting for replicas in other regions to confirm every write is slow. Many systems let you choose per request, for example quorum reads for checkout and single-replica reads for browsing.</p>
       <h3>Consistency models, strongest to weakest</h3>
@@ -1413,30 +1416,47 @@ scene(W, DD) {
     practice: { title: 'Questions to answer out loud', items: ['A downstream service is slow, not down. Walk through what happens to your service, and how you protect it.', 'When is it safe to retry a request? What makes a request idempotent?', 'What does an API gateway do, and what should it not do?', 'Monolith or microservices for a five-person startup? Defend your answer.'] },
     code: {
       title: 'A minimal circuit breaker', src: `
-import time
+import threading, time
 
 class CircuitBreaker:
     def __init__(self, max_failures=3, cool_down=5.0):
         self.max_failures = max_failures
         self.cool_down = cool_down
         self.failures = 0
-        self.opened_at = None
+        self.opened_at = None                    # None means closed
+        self.trial_running = False
+        self.lock = threading.Lock()
 
     def call(self, fn, *args, fallback=None):
-        if self.opened_at is not None:
-            if time.monotonic() - self.opened_at < self.cool_down:
-                return fallback                  # open: fail fast
-            # cool-down over: half-open, let this one call try
+        with self.lock:
+            trial = self.opened_at is not None
+            if trial:
+                waiting = time.monotonic() - self.opened_at < self.cool_down
+                if waiting or self.trial_running:
+                    return fallback              # open: fail fast
+                self.trial_running = True        # half-open: only this call may try
+        ok = False
         try:
-            result = fn(*args)
+            result = fn(*args)                   # no lock held during the slow call
+            ok = True
+            return result
         except Exception:
-            self.failures += 1
-            if self.opened_at is not None or self.failures >= self.max_failures:
-                self.opened_at = time.monotonic()   # (re)open
             return fallback
-        self.failures = 0
-        self.opened_at = None                    # closed again
-        return result
+        finally:
+            with self.lock:
+                self._record(ok, trial)
+
+    def _record(self, ok, trial):
+        if trial:
+            self.trial_running = False
+        if ok:
+            if trial or self.opened_at is None:
+                self.failures = 0
+                self.opened_at = None            # closed again
+        else:
+            self.failures += 1
+            if trial or self.failures >= self.max_failures:
+                self.opened_at = time.monotonic()   # (re)open
 
 payments = CircuitBreaker()
 # payments.call(charge, order, fallback="try again later")` }
@@ -1491,7 +1511,7 @@ payments = CircuitBreaker()
           const l = links.find(x => x.code === code);
           if (!l) return;
           net.send(CLn, AP, { dur: 450, cls: 'pk-r', label: 'GET /' + code, done: () => net.send(AP, CA, { dur: 380, cls: 'pk-r', label: code, done: () => {
-            const redirect = () => { net.send(AP, CLn, { dur: 450, cls: 'pk', label: '301' }); if (!auto) api.say(`301 redirect to ${l.url}`); };
+            const redirect = () => { net.send(AP, CLn, { dur: 450, cls: 'pk', label: '302' }); if (!auto) api.say(`302 redirect to ${l.url}`); };
             CLn.sub = `visit ${hits + miss + 1}: cache ${cache.has(code) ? 'hit' : 'miss'}`;
             if (cache.has(code)) { hits++; cacheSet(code); net.send(CA, AP, { dur: 380, cls: 'pk', label: 'hit', done: redirect }); }
             else { miss++; net.send(CA, AP, { dur: 380, cls: 'pk-x', label: 'miss', done: () => net.send(AP, DB, { dur: 420, cls: 'pk-r', label: 'SELECT', done: () => net.send(DB, AP, { dur: 420, cls: 'pk', label: 'url', done: () => { net.send(AP, CA, { dur: 380, cls: 'pk-g', label: 'set' }); cacheSet(code); redirect(); } }) }) }); }
@@ -1542,7 +1562,7 @@ scene(W, DD) {
       <h3>3. API</h3>
       <p><code>POST /shorten {url}</code> → <code>{code}</code>, and <code>GET /{code}</code> → <code>301</code> or <code>302</code> with a <code>Location</code> header. A 301 is cached by browsers, cutting load; a 302 lets you count every click.</p>
       <h3>4. Generating codes</h3>
-      <ul><li><b>Counter + base 62</b> (shown): unique and short. Hand each API server a block of 1,000 IDs at a time so the counter isn't a bottleneck. Downside: codes are sequential and guessable.</li><li><b>Hash the URL</b> (MD5, take 7 characters): same URL gets the same code, but collisions must be checked and resolved.</li><li><b>Random 7 characters:</b> unguessable; check the database for the rare collision.</li></ul>
+      <ul><li><b>Counter + base 62</b> (shown): unique and short. Hand each API server a block of 1,000 IDs at a time so the counter isn't a bottleneck. Downside: codes are sequential and guessable.</li><li><b>Hash the URL</b> (for example MD5, written in base 62, first 7 characters): same URL gets the same code, but collisions must be checked and resolved.</li><li><b>Random 7 characters:</b> unguessable; check the database for the rare collision.</li></ul>
       <h3>5. Storage and scale</h3>
       <p>A key-value table <code>code → url, created, owner</code>. Lookups are always by key, so a key-value store or a sharded SQL table both work; shard by code. A cache in front serves popular links: traffic follows a power law, so a small cache absorbs most reads. Analytics go to a queue and are aggregated asynchronously so redirects stay fast.</p>
       <p class="key">Close by naming the bottlenecks and failure modes: the ID service (pre-allocated blocks), hot links (cache, CDN), abuse (rate limits, malware URL checks) and region outages (replicate the read path).</p>`,
@@ -1608,7 +1628,7 @@ print(decode(encode(1000004)))   # 1000004` }
             <label class="full">Start from<select id="e-preset"><option value="micro">A microblog (short text posts)</option><option value="photo">Photo sharing</option><option value="chat">A chat app</option><option value="url">A URL shortener</option></select></label>
             ${f('dau', 'Daily active users (millions)', 'any')}${f('reads', 'Reads per user per day', 'any')}${f('writes', 'Writes per user per day', 'any')}${f('size', 'Size of one write (KB)', 'any')}${f('years', 'Keep data for (years)', 'any')}${f('peak', 'Peak ÷ average traffic', 'any')}${f('repl', 'Copies of each item', '1')}${f('qps', 'Requests one server handles / s', 'any')}
           </div>
-          <div class="lat"><h3>Latency numbers to know (approximate)</h3>${LAT.map(([n, ns]) => `<div class="meter"><span>${n}</span><div class="tr"><i style="width:${((Math.log10(ns) + 0.5) / 8.9 * 100).toFixed(1)}%"></i></div><b>${fmtNs(ns)}</b></div>`).join('')}<p class="note">Bars are on a log scale: each step is ten times slower. Memory is about 1,000× faster than a disk seek; one ocean crossing costs as much as 300,000 memory reads.</p></div>
+          <div class="lat"><h3>Latency numbers to know (approximate)</h3>${LAT.map(([n, ns]) => `<div class="meter"><span>${n}</span><div class="tr"><i style="width:${((Math.log10(ns) + 0.5) / 8.9 * 100).toFixed(1)}%"></i></div><b>${fmtNs(ns)}</b></div>`).join('')}<p class="note">Bars are on a log scale: each step is ten times slower. Memory is about 100,000× faster than a disk seek; one ocean round trip costs as much as 1.5 million memory reads.</p></div>
           </div><div class="side-panel"><h3>Estimates</h3><div class="bigs" id="e-out"></div><p class="work" id="e-work"></p></div></div>`;
         const $ = id => host.querySelector('#e-' + id);
         const keys = ['dau', 'reads', 'writes', 'size', 'years', 'peak', 'repl', 'qps'];
